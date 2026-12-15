@@ -187,8 +187,10 @@ pub fn env(
     0
 }
 
-pub fn run(app: &App, name: &str, command: &[String], err: &mut dyn Write) -> i32 {
-    let (provider, material) = match credentials(app, name, Mode::Ensure) {
+/// Takes the app by value: the command replaces this process, so anything
+/// the app holds (the demo's temporary directory) has to be released first.
+pub fn run(app: App, name: &str, command: &[String], err: &mut dyn Write) -> i32 {
+    let (provider, material) = match credentials(&app, name, Mode::Ensure) {
         Ok(found) => found,
         Err(error) => return fail(err, &error),
     };
@@ -200,6 +202,7 @@ pub fn run(app: &App, name: &str, command: &[String], err: &mut dyn Write) -> i3
         .args(args)
         .env_clear()
         .envs(command_env(provider.as_ref(), &material, std::env::vars()));
+    drop(app);
     let error = launch(child);
     // 127 is what a shell returns for "command not found", which is the only
     // way launching realistically fails.

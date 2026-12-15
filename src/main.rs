@@ -17,11 +17,7 @@ fn main() -> ExitCode {
     match command {
         Command::Version => println!("stayin {}", env!("CARGO_PKG_VERSION")),
         Command::Help => print!("{}", args::HELP),
-        command => {
-            let code = run(command);
-            stayin::app::clean_up_demo();
-            return ExitCode::from(u8::try_from(code).unwrap_or(1));
-        }
+        command => return ExitCode::from(u8::try_from(run(command)).unwrap_or(1)),
     }
     ExitCode::SUCCESS
 }
@@ -48,7 +44,7 @@ fn run(command: Command) -> i32 {
         Command::List { json } => commands::list(&app, json, &mut out),
         Command::Login { session } => commands::login(&app, session.as_deref(), &mut out, &mut err),
         Command::Env { session, json } => commands::env(&app, &session, json, &mut out, &mut err),
-        Command::Run { session, command } => commands::run(&app, &session, &command, &mut err),
+        Command::Run { session, command } => commands::run(app, &session, &command, &mut err),
         Command::Keep { session, keep } => commands::keep(&app, &session, keep, &mut out, &mut err),
         Command::Watch => commands::watch(&app, &mut out, &mut err),
     }

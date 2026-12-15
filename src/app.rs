@@ -1,6 +1,5 @@
 //! What every entry point needs: the providers and the settings.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use chrono::Utc;
@@ -17,21 +16,11 @@ pub fn demo_mode() -> bool {
     std::env::var_os(DEMO_VARIABLE).is_some_and(|value| !value.is_empty())
 }
 
-/// The demo's throwaway directory: one per process, so two demos never collide.
-fn demo_dir() -> PathBuf {
-    std::env::temp_dir().join(format!("stayin-demo-{}", std::process::id()))
-}
-
-/// Remove what the demo wrote. A no-op outside demo mode.
-pub fn clean_up_demo() {
-    if demo_mode() {
-        let _ = std::fs::remove_dir_all(demo_dir());
-    }
-}
-
 pub struct App {
     pub keeper: Keeper,
     pub store: SettingsStore,
+    /// The demo's throwaway directory, removed when the app is dropped.
+    _demo_dir: Option<tempfile::TempDir>,
 }
 
 impl App {
@@ -39,6 +28,7 @@ impl App {
         Self {
             keeper: Keeper::new(providers),
             store,
+            _demo_dir: None,
         }
     }
 
@@ -49,13 +39,18 @@ impl App {
         if !demo_mode() {
             return Ok(Self::new(providers::all(), SettingsStore::from_env()));
         }
-        let dir = demo_dir();
-        let provider = providers::aws::demo::provider(&dir.join("aws"), Utc::now())?;
-        let store = SettingsStore::new(dir.join("config.toml"), None);
+        // A fresh directory with a random name, created exclusively and
+        // readable by its owner only. A predictable path under a shared temp
+        // directory could be planted by someone else before stayin writes to it.
+        let demo_dir = tempfile::Builder::new().prefix("stayin-demo-").tempdir()?;
+        let provider = providers::aws::demo::provider(&demo_dir.path().join("aws"), Utc::now())?;
+        let store = SettingsStore::new(demo_dir.path().join("config.toml"), None);
         store.save(&Settings {
             keep: providers::aws::demo::KEPT.map(String::from).to_vec(),
             ..Settings::default()
         })?;
-        Ok(Self::new(vec![Arc::new(provider)], store))
+        let mut app = Self::new(vec![Arc::new(provider)], store);
+        app._demo_dir = Some(demo_dir);
+        Ok(app)
     }
 }
