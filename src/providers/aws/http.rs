@@ -104,9 +104,21 @@ fn read_response(response: Result<ureq::Response, ureq::Error>) -> ApiResult<Str
             let body = response.into_string().unwrap_or_default();
             Err(error_from(status, header.as_deref(), &body))
         }
-        Err(ureq::Error::Transport(transport)) => Err(ApiError::transport(format!(
-            "could not reach AWS: {transport}"
-        ))),
+        Err(ureq::Error::Transport(transport)) => {
+            Err(ApiError::transport(transport_message(&transport)))
+        }
+    }
+}
+
+/// Why a request never got an answer, without the URL it was for.
+///
+/// ureq's own text includes the full URL, and the console sign-in call
+/// carries the credentials in its query string. This message reaches the
+/// status line and stderr, so it is built from the kind of failure alone.
+fn transport_message(transport: &ureq::Transport) -> String {
+    match transport.message() {
+        Some(detail) => format!("could not reach AWS: {}: {detail}", transport.kind()),
+        None => format!("could not reach AWS: {}", transport.kind()),
     }
 }
 
@@ -506,6 +518,25 @@ fn now() -> DateTime<Utc> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_request_never_repeats_its_url() {
+        // Nothing listens on port 1, so this fails at once without leaving the machine.
+        let response = ureq::get("http://127.0.0.1:1/federation?Session=TOP-SECRET-VALUE").call();
+        let error = read(response).unwrap_err();
+        assert!(error.code.is_empty());
+        assert!(
+            error.message.starts_with("could not reach AWS: "),
+            "{}",
+            error.message
+        );
+        assert!(
+            !error.message.contains("TOP-SECRET-VALUE"),
+            "{}",
+            error.message
+        );
+        assert!(!error.message.contains("127.0.0.1"), "{}", error.message);
+    }
 
     #[test]
     fn hosts_follow_the_partition_and_reject_junk_regions() {
