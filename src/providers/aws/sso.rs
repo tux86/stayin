@@ -158,7 +158,13 @@ const RENEW_MARGIN_MINUTES: i64 = 5;
 
 /// Refresh-token errors meaning the portal session is over: only a browser
 /// login helps.
+///
+/// `InvalidRequestException` is in the list from observation, not from the
+/// documentation: it is what Identity Center answers, to the AWS CLI as well,
+/// for a refresh token whose portal session has ended. The request is built
+/// here from cached values, so there is no user input for it to be about.
 const SESSION_OVER: &[&str] = &[
+    "InvalidRequestException",
     "InvalidGrantException",
     "ExpiredTokenException",
     "UnauthorizedClientException",
@@ -597,6 +603,31 @@ sso_region = eu-west-1
         );
         let cached = find_cached_token(&paths, &portal(Some("a")), noon()).unwrap();
         assert_eq!(cached.renewal, None);
+    }
+
+    #[test]
+    fn an_ended_portal_session_reads_as_needing_a_login_not_as_renewable() {
+        let (_dir, paths) = sandbox("");
+        save_token(
+            &paths,
+            &portal(Some("a")),
+            &token("old", "2026-06-11T05:00:00Z", true),
+        );
+        let api = FakeApi::default();
+        api.create_token
+            .lock()
+            .unwrap()
+            .push_back(Err(ApiError::new(
+                "InvalidRequestException",
+                "Invalid request",
+            )));
+
+        assert_eq!(
+            find_valid_token(&paths, &api, &portal(Some("a")), noon()),
+            None
+        );
+        let cached = find_cached_token(&paths, &portal(Some("a")), noon()).unwrap();
+        assert!(!cached.can_renew(noon()));
     }
 
     #[test]

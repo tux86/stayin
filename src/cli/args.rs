@@ -53,6 +53,7 @@ Examples:
 
 Environment:
   STAYIN_DEMO=1   run against built-in sample data, fully offline
+  STAYIN_DEBUG=1  print failed AWS calls (error names only, never tokens)
 ";
 
 pub fn parse(args: &[String]) -> Result<Command, String> {

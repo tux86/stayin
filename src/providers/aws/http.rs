@@ -79,8 +79,22 @@ fn host(service: &str, region: &str) -> ApiResult<String> {
     Ok(format!("{service}.{region}.{}", domain(region)))
 }
 
+/// Set to print every failed AWS call to stderr: the error's name and
+/// message, never a request or a token. For bug reports.
+const DEBUG_VARIABLE: &str = "STAYIN_DEBUG";
+
 /// A response body, or the AWS error it carries.
 fn read(response: Result<ureq::Response, ureq::Error>) -> ApiResult<String> {
+    let result = read_response(response);
+    if let Err(error) = &result
+        && std::env::var_os(DEBUG_VARIABLE).is_some()
+    {
+        eprintln!("stayin: AWS call failed: {error}");
+    }
+    result
+}
+
+fn read_response(response: Result<ureq::Response, ureq::Error>) -> ApiResult<String> {
     match response {
         Ok(response) => response
             .into_string()
