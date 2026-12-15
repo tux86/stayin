@@ -19,7 +19,7 @@
 
 AWS today: IAM Identity Center (SSO) profiles and `role_arn` chains with MFA. The core knows nothing about AWS, so other things that expire — Kubernetes contexts, other clouds, registry tokens — are a provider away.
 
-> **Status: early.** The AWS logic is ported from awssesh and covered by offline tests, and request signing is checked against the real STS. The SSO login, token renewal and account listing have not yet been run against a live Identity Center portal. If something breaks there, please open an issue.
+> **Status: early.** Signing in through IAM Identity Center and fetching role credentials work against a real portal, and the credentials are accepted by AWS. Not yet run for real: silent token renewal, adding a profile from the portal, chained roles with MFA, and opening the console. If something breaks there, please open an issue (`STAYIN_DEBUG=1` shows the AWS error).
 
 ## Try it in ten seconds
 

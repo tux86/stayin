@@ -66,9 +66,11 @@ tests/cli.rs           # the binary end to end, in demo mode
 
 Every module carries its unit tests. Test names are sentences that state the behaviour. When a test needs AWS, script `FakeApi`; when it needs files, use `tempfile` and `AwsPaths::under`. A change to the dashboard needs a model test, and a view test if it changes what is drawn. Use the `run` skill to check the real binary.
 
-## Not verified yet
+## Verified against real AWS, and not
 
-Written from knowledge of the AWS APIs and exercised only against scripted answers: the SSO device login, refresh-token renewal, role-credential fetch and account listing against a real portal; a successful AssumeRole; the console sign-in URL. Request signing was checked against the real STS. Only Linux has been built and tested.
+Verified on a real Identity Center portal (2026-12-15): the device login, one login serving several `[sso-session]` blocks of the same portal, the role-credential fetch, and AWS accepting the result. Request signing was checked against the real STS. An ended portal session answers a refresh grant with `InvalidRequestException`; that came from this test, not from documentation.
+
+Still exercised only against scripted answers: a successful refresh-token renewal, the account and role listing of the add flow, a successful AssumeRole (with and without MFA), and the console sign-in URL. Only Linux has been built and tested.
 
 ## Publishing
 
