@@ -31,14 +31,17 @@ STAYIN_DEMO=1 stayin
 
 ## Install
 
-stayin is not published yet. Build it from source with [Rust](https://rustup.rs):
-
 ```bash
-git clone https://github.com/tux86/stayin
-cargo install --path stayin
+curl -fsSL https://raw.githubusercontent.com/tux86/stayin/main/install.sh | sh
 ```
 
-It is one small binary with no runtime to install.
+This downloads the binary for your machine (Linux or macOS, x86_64 or arm64) from the [latest release](https://github.com/tux86/stayin/releases/latest), checks its checksum and puts it in `~/.local/bin`. It is one small static binary with no runtime to install. Set `STAYIN_INSTALL_DIR` to install elsewhere.
+
+Or build it from source with [Rust](https://rustup.rs):
+
+```bash
+cargo install --git https://github.com/tux86/stayin
+```
 
 ## Use
 
