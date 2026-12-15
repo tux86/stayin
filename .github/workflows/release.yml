@@ -1,0 +1,80 @@
+name: Release
+
+# Pushing a tag `vX.Y.Z` builds the binaries and publishes a GitHub release.
+# Running it by hand builds the same binaries without publishing anything,
+# to check the build before tagging.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux binaries are linked against musl, so they run on any distribution.
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-apple-darwin
+            os: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install musl tools
+        if: contains(matrix.target, 'linux-musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME does not match Cargo.toml version $version"; exit 1; }
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package
+        run: |
+          name="stayin-${{ matrix.target }}"
+          mkdir "$name"
+          cp "target/${{ matrix.target }}/release/stayin" README.md LICENSE "$name/"
+          tar -czf "$name.tar.gz" "$name"
+          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+          cat "$name.tar.gz.sha256"
+      - name: Smoke test
+        # Each binary runs on the machine that built it, except the Intel one
+        # built on Apple silicon.
+        if: matrix.target != 'x86_64-apple-darwin'
+        run: |
+          "stayin-${{ matrix.target }}/stayin" --version
+          STAYIN_DEMO=1 "stayin-${{ matrix.target }}/stayin" ls
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stayin-${{ matrix.target }}
+          path: |
+            stayin-${{ matrix.target }}.tar.gz
+            stayin-${{ matrix.target }}.tar.gz.sha256
+
+  publish:
+    name: Publish the release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "stayin $GITHUB_REF_NAME" --generate-notes stayin-*.tar.gz stayin-*.tar.gz.sha256
