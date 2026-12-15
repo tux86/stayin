@@ -1,0 +1,265 @@
+//! Command-line parsing. Small enough to do by hand, which keeps the binary
+//! lean and the error messages ours.
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    Dashboard,
+    List {
+        json: bool,
+    },
+    Login {
+        session: Option<String>,
+    },
+    Run {
+        session: String,
+        command: Vec<String>,
+    },
+    Env {
+        session: String,
+        json: bool,
+    },
+    Keep {
+        session: String,
+        keep: bool,
+    },
+    Watch,
+    Version,
+    Help,
+}
+
+pub const HELP: &str = "\
+stayin — keep your credentials alive
+
+Usage:
+  stayin                          open the dashboard
+  stayin ls [--json]              list sessions and what each one needs
+  stayin login [session]          sign in or renew now (all kept sessions if none is named)
+  stayin run <session> -- <cmd>   run a command with the session's credentials
+  stayin env <session>            print export lines, for eval \"$(stayin env <session>)\"
+  stayin env <session> --json     print the credential_process payload
+  stayin keep <session>           keep a session alive automatically
+  stayin drop <session>           stop keeping it alive
+  stayin watch                    keep sessions alive without the dashboard
+  stayin --version | --help
+
+Examples:
+  stayin run prod -- terraform plan
+  eval \"$(stayin env prod)\"
+
+  # let every AWS SDK and the AWS CLI fetch credentials themselves,
+  # in ~/.aws/config:
+  #   [profile prod-auto]
+  #   credential_process = stayin env prod --json
+
+Environment:
+  STAYIN_DEMO=1   run against built-in sample data, fully offline
+";
+
+pub fn parse(args: &[String]) -> Result<Command, String> {
+    let Some((command, rest)) = args.split_first() else {
+        return Ok(Command::Dashboard);
+    };
+    match command.as_str() {
+        "--version" | "-V" | "-v" | "version" => Ok(Command::Version),
+        "--help" | "-h" | "help" => Ok(Command::Help),
+        "ls" | "list" | "status" => {
+            let (flags, positional) = split_flags(rest, &["--json"])?;
+            no_more("ls", &positional)?;
+            Ok(Command::List {
+                json: flags.contains(&"--json"),
+            })
+        }
+        "login" | "refresh" => {
+            let (_, mut positional) = split_flags(rest, &[])?;
+            let session = (!positional.is_empty()).then(|| positional.remove(0));
+            no_more("login", &positional)?;
+            Ok(Command::Login { session })
+        }
+        "env" | "export" => {
+            let (flags, mut positional) = split_flags(rest, &["--json"])?;
+            if positional.is_empty() {
+                return Err("env needs a session name".to_string());
+            }
+            let session = positional.remove(0);
+            no_more("env", &positional)?;
+            Ok(Command::Env {
+                session,
+                json: flags.contains(&"--json"),
+            })
+        }
+        "run" | "exec" => parse_run(rest),
+        "keep" | "drop" => {
+            let (_, mut positional) = split_flags(rest, &[])?;
+            if positional.is_empty() {
+                return Err(format!("{command} needs a session name"));
+            }
+            let session = positional.remove(0);
+            no_more(command, &positional)?;
+            Ok(Command::Keep {
+                session,
+                keep: command == "keep",
+            })
+        }
+        "watch" => {
+            no_more("watch", rest)?;
+            Ok(Command::Watch)
+        }
+        other => Err(format!("unknown command: {other}")),
+    }
+}
+
+/// `run <session> [--] <command...>`. Everything after the session belongs to
+/// the command, its own flags included, which is why `--` is accepted but not
+/// required.
+fn parse_run(rest: &[String]) -> Result<Command, String> {
+    let Some((session, tail)) = rest.split_first() else {
+        return Err("run needs a session name".to_string());
+    };
+    if session.starts_with('-') {
+        return Err("run needs a session name before the command".to_string());
+    }
+    let command = match tail.first().map(String::as_str) {
+        Some("--") => &tail[1..],
+        _ => tail,
+    };
+    if command.is_empty() {
+        return Err("run needs a command, for example: stayin run prod -- aws s3 ls".to_string());
+    }
+    Ok(Command::Run {
+        session: session.clone(),
+        command: command.to_vec(),
+    })
+}
+
+/// Separate known flags from positional arguments, wherever the flags appear.
+fn split_flags<'a>(
+    args: &[String],
+    known: &[&'a str],
+) -> Result<(Vec<&'a str>, Vec<String>), String> {
+    let mut flags = Vec::new();
+    let mut positional = Vec::new();
+    for arg in args {
+        match known.iter().find(|flag| *flag == arg) {
+            Some(flag) => flags.push(*flag),
+            None if arg.starts_with('-') => return Err(format!("unknown option: {arg}")),
+            None => positional.push(arg.clone()),
+        }
+    }
+    Ok((flags, positional))
+}
+
+fn no_more(command: &str, extra: &[String]) -> Result<(), String> {
+    match extra.first() {
+        Some(unexpected) => Err(format!("{command}: unexpected argument '{unexpected}'")),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(line: &str) -> Result<Command, String> {
+        let args: Vec<String> = line.split_whitespace().map(str::to_string).collect();
+        parse(&args)
+    }
+
+    #[test]
+    fn no_arguments_opens_the_dashboard() {
+        assert_eq!(parsed(""), Ok(Command::Dashboard));
+    }
+
+    #[test]
+    fn short_commands_and_their_awssesh_names_mean_the_same() {
+        assert_eq!(parsed("ls"), parsed("status"));
+        assert_eq!(parsed("login prod"), parsed("refresh prod"));
+        assert_eq!(parsed("env prod --json"), parsed("export --json prod"));
+        assert_eq!(
+            parsed("run prod -- aws s3 ls"),
+            parsed("exec prod aws s3 ls")
+        );
+    }
+
+    #[test]
+    fn run_keeps_the_commands_own_flags() {
+        assert_eq!(
+            parsed("run prod -- terraform plan -out=x --json"),
+            Ok(Command::Run {
+                session: "prod".into(),
+                command: vec![
+                    "terraform".into(),
+                    "plan".into(),
+                    "-out=x".into(),
+                    "--json".into()
+                ]
+            })
+        );
+        assert!(parsed("run").unwrap_err().contains("session name"));
+        assert!(parsed("run prod").unwrap_err().contains("needs a command"));
+        assert!(
+            parsed("run prod --")
+                .unwrap_err()
+                .contains("needs a command")
+        );
+        assert!(
+            parsed("run -- ls")
+                .unwrap_err()
+                .contains("before the command")
+        );
+    }
+
+    #[test]
+    fn login_may_name_a_session_or_not() {
+        assert_eq!(parsed("login"), Ok(Command::Login { session: None }));
+        assert_eq!(
+            parsed("login prod"),
+            Ok(Command::Login {
+                session: Some("prod".into())
+            })
+        );
+        assert!(
+            parsed("login a b")
+                .unwrap_err()
+                .contains("unexpected argument 'b'")
+        );
+    }
+
+    #[test]
+    fn keep_and_drop_are_one_command_with_two_directions() {
+        assert_eq!(
+            parsed("keep prod"),
+            Ok(Command::Keep {
+                session: "prod".into(),
+                keep: true
+            })
+        );
+        assert_eq!(
+            parsed("drop prod"),
+            Ok(Command::Keep {
+                session: "prod".into(),
+                keep: false
+            })
+        );
+        assert!(
+            parsed("drop")
+                .unwrap_err()
+                .contains("drop needs a session name")
+        );
+    }
+
+    #[test]
+    fn mistakes_are_named() {
+        assert_eq!(
+            parsed("frobnicate"),
+            Err("unknown command: frobnicate".into())
+        );
+        assert_eq!(parsed("env"), Err("env needs a session name".into()));
+        assert_eq!(
+            parsed("env prod --yaml"),
+            Err("unknown option: --yaml".into())
+        );
+        assert_eq!(parsed("ls --json"), Ok(Command::List { json: true }));
+        assert_eq!(parsed("--version"), Ok(Command::Version));
+        assert_eq!(parsed("-h"), Ok(Command::Help));
+    }
+}

@@ -1,0 +1,20 @@
+//! stayin keeps credentials alive.
+//!
+//! - [`core`] — what every provider has in common: sessions, the provider
+//!   contract, settings and the keep-alive pass.
+//! - [`providers`] — one module per source of sessions (AWS first).
+//! - [`cli`] — the commands that run without drawing anything.
+//! - [`tui`] — the dashboard.
+//! - [`os`] — clipboard, browser and notifications.
+//! - [`app`] — the providers and settings every entry point starts from.
+//!
+//! Dependencies point one way: `core` knows no provider, and a provider never
+//! depends on the command line or the dashboard, so each part can be tested,
+//! and later split out, on its own.
+
+pub mod app;
+pub mod cli;
+pub mod core;
+pub mod os;
+pub mod providers;
+pub mod tui;
