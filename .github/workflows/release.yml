@@ -41,7 +41,7 @@ jobs:
             os: macos-15-intel
             targets: x86_64-apple-darwin aarch64-apple-darwin
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Install musl tools
         if: runner.os == 'Linux'
@@ -79,7 +79,7 @@ jobs:
         uses: actions/attest@v4
         with:
           subject-path: stayin-*.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: stayin-${{ matrix.name }}
           path: |
@@ -98,7 +98,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
@@ -107,7 +107,7 @@ jobs:
           args: --current --strip header
         env:
           OUTPUT: notes.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-notes
           path: notes.md
@@ -120,10 +120,43 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "stayin $GITHUB_REF_NAME" --notes-file notes.md stayin-*.tar.gz stayin-*.tar.gz.sha256
+
+  # Last, because it cannot be undone: a version on crates.io stays there.
+  # No token is stored anywhere. crates.io trusts this workflow of this
+  # repository (the crate's Trusted Publishing settings) and hands the job a
+  # token that lasts as long as the job.
+  crate:
+    name: Publish to crates.io
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      # Running the workflow again for a tag must not fail on a version that
+      # is already published.
+      - name: Is this version on crates.io already?
+        id: published
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if curl -fsS https://index.crates.io/st/ay/stayin | grep -q "\"vers\":\"$version\""; then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        if: steps.published.outputs.already != 'true'
+        id: auth
+      - name: Publish
+        if: steps.published.outputs.already != 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked
