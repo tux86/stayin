@@ -86,9 +86,35 @@ jobs:
             stayin-*.tar.gz
             stayin-*.tar.gz.sha256
 
+  # GitHub's own notes list pull requests, and commits here go straight to
+  # main, so they came out empty: git-cliff writes them from the commits since
+  # the previous tag (cliff.toml). It runs in a job of its own, read-only and
+  # pinned to a commit, so this third-party action never holds the token that
+  # publishes, nor sees the binaries.
+  notes:
+    name: Write the release notes
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
+        with:
+          config: cliff.toml
+          args: --current --strip header
+        env:
+          OUTPUT: notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: notes.md
+
   publish:
     name: Publish the release
-    needs: build
+    needs: [build, notes]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -100,4 +126,4 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "stayin $GITHUB_REF_NAME" --generate-notes stayin-*.tar.gz stayin-*.tar.gz.sha256
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "stayin $GITHUB_REF_NAME" --notes-file notes.md stayin-*.tar.gz stayin-*.tar.gz.sha256
