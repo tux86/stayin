@@ -1,6 +1,6 @@
 [package]
 name = "stayin"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Keep your credentials alive: a terminal dashboard that renews sessions before they expire."
