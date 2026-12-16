@@ -71,8 +71,10 @@ Every module carries its unit tests. Test names are sentences that state the beh
 
 Verified on a real Identity Center portal (2026-12-15): the device login, one login serving several `[sso-session]` blocks of the same portal, the role-credential fetch, and AWS accepting the result. Request signing was checked against the real STS. An ended portal session answers a refresh grant with `InvalidRequestException`; that came from this test, not from documentation.
 
-Still exercised only against scripted answers: a successful refresh-token renewal, the account and role listing of the add flow, a successful AssumeRole (with and without MFA), and the console sign-in URL. Only Linux has been built and tested.
+Verified on the same portal (2026-12-16): a silent refresh-token renewal the day after the login (with no terminal attached, one renewal rewrote the cache of all five sibling `[sso-session]` blocks), the account and role listings of the add flow (browsed, nothing saved), `stayin use` through the zsh hook, and the console sign-in token request being accepted.
+
+Still exercised only against scripted answers: saving a session at the end of the add flow, a successful AssumeRole (with and without MFA), and the console URL actually signing a browser in. CI builds and tests on Linux and macOS x86_64; the arm64 binaries are cross-built and not run.
 
 ## Publishing
 
-Nothing is published. Creating the GitHub repository, pushing, tagging, publishing a crate or a release, and announcing in awssesh each need the owner's explicit go-ahead. Commit only when asked. Commit messages follow Conventional Commits.
+The repository is public and a `v*` tag publishes a release with binaries. Pushing, tagging and publishing a crate each need the owner's explicit go-ahead. Commit only when asked. Commit messages follow Conventional Commits.

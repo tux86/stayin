@@ -607,6 +607,7 @@ fn detail_lines(session: &Session, now: DateTime<Utc>) -> Vec<Line<'static>> {
     let name = &session.id.name;
     lines.push(Line::default());
     lines.push(Line::from(Span::styled("use it", dim())));
+    lines.push(Line::from(format!("stayin use {name}")));
     lines.push(Line::from(format!("stayin run {name} -- <command>")));
     lines.push(Line::from(format!("eval \"$(stayin env {name})\"")));
     lines
