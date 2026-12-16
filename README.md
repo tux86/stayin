@@ -86,13 +86,13 @@ Only the last three need you. `expired` is the resting state of a session nobody
 
 ## How it differs
 
-Other tools get you credentials when you ask. stayin watches the clock for you.
+Most command-line tools get you credentials when you ask. stayin watches the clock for you, and stays in the terminal.
 
 | Tool | What it does best |
 |---|---|
-| [aws-vault](https://github.com/99designs/aws-vault) | Keeps long-lived IAM keys in the OS keychain and runs a command with temporary credentials |
-| [Granted](https://github.com/common-fate/granted) | Switches role in your current shell and opens the console in a browser profile per account |
-| [Leapp](https://github.com/Noovolari/leapp) | A desktop app for cloud sessions |
+| [aws-vault](https://github.com/ByteNess/aws-vault) | Keeps long-lived IAM keys in the OS keychain and runs a command with temporary credentials |
+| [Granted](https://github.com/fwdcloudsec/granted) | Finds and assumes a role fast from the shell, and opens several accounts' consoles side by side in the browser |
+| [Leapp](https://github.com/Noovolari/leapp) | A desktop app that manages cloud sessions and rotates their short-lived credentials |
 | **stayin** | Shows every session and the time it has left in the terminal, renews the ones you keep before they expire, and tells you when one needs a login |
 
 They can be used together: stayin shares the AWS CLI's login cache and writes standard credentials, so anything that reads `~/.aws` keeps working.
