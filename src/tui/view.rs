@@ -68,6 +68,12 @@ fn status_style(status: Status) -> (&'static str, Color) {
     }
 }
 
+/// Line glyphs, not blocks: full-height blocks touch from one row to the next
+/// and a column of bars turns into one slab. Heavy against light also tells
+/// the two halves apart where the colours do not.
+const BAR_FILLED: &str = "━";
+const BAR_EMPTY: &str = "─";
+
 /// The filled and empty halves of a lifetime bar, and its colour.
 pub fn life_bar(
     expires_at: Option<DateTime<Utc>>,
@@ -78,7 +84,7 @@ pub fn life_bar(
         .map(|at| at - now)
         .filter(|left| *left > Duration::zero());
     let Some(remaining) = remaining else {
-        return (String::new(), "░".repeat(BAR_WIDTH), Color::DarkGray);
+        return (String::new(), BAR_EMPTY.repeat(BAR_WIDTH), Color::DarkGray);
     };
     let fraction = (remaining.num_seconds() as f64 / BAR_FULL_SECONDS as f64).clamp(0.0, 1.0);
     let filled = ((fraction * BAR_WIDTH as f64).ceil() as usize).clamp(1, BAR_WIDTH);
@@ -87,7 +93,11 @@ pub fn life_bar(
     } else {
         Color::Green
     };
-    ("█".repeat(filled), "░".repeat(BAR_WIDTH - filled), color)
+    (
+        BAR_FILLED.repeat(filled),
+        BAR_EMPTY.repeat(BAR_WIDTH - filled),
+        color,
+    )
 }
 
 const MARKER_WIDTH: usize = 1;
@@ -260,7 +270,8 @@ fn status_line(model: &Model) -> Line<'static> {
 ///
 /// "expired" reads like a dead end when one key fixes it without a browser,
 /// and with nothing kept the open dashboard renews nothing at all — which
-/// nothing else on screen says.
+/// nothing else on screen says. A valid session says whether it is kept and
+/// what that buys, so the marker and the space key explain themselves.
 pub fn cursor_hint(model: &Model) -> String {
     let visible = model.visible();
     let Some(current) = visible.get(model.cursor) else {
@@ -273,10 +284,16 @@ pub fn cursor_hint(model: &Model) -> String {
         Status::NeedsLogin => "r signs in",
         Status::NeedsCode => "r asks for your MFA code",
         Status::Error => "r tries again",
+        Status::Valid if current.kept => {
+            return format!(
+                "{position}  —  {KEPT_MARKER} kept alive · renews itself {} min before it expires",
+                model.settings.lead_minutes
+            );
+        }
         Status::Valid if !model.sessions.iter().any(|s| s.kept) => {
             "nothing is kept alive yet · space keeps this one fresh"
         }
-        Status::Valid => "",
+        Status::Valid => "not kept alive, it will expire · space keeps it alive",
     };
     if advice.is_empty() {
         position
@@ -285,26 +302,36 @@ pub fn cursor_hint(model: &Model) -> String {
     }
 }
 
-/// The full list legend, and the essentials it folds to when that would not
-/// fit: a legend clipped mid-word hides the one key that explains the rest.
-const LIST_KEYS: [(&str, &str); 9] = [
-    ("↑↓", "move"),
-    ("r", "refresh"),
-    ("space", "keep"),
-    ("c", "copy"),
-    ("o", "console"),
-    ("n", "new"),
-    ("/", "filter"),
-    ("?", "help"),
-    ("q", "quit"),
-];
-const LIST_KEYS_COMPACT: [(&str, &str); 4] = [
-    ("r", "refresh"),
-    ("space", "keep"),
-    ("?", "help"),
-    ("q", "quit"),
+/// The list legend in display order: what acts on the session, then the app.
+/// The number ranks each key: when the legend would not fit, the highest go
+/// first, one at a time, because a legend clipped mid-word hides the one key
+/// that explains the rest. `?` goes last for that reason, and `q` before the
+/// keys nobody could guess.
+const LIST_KEYS: [(&str, &str, u8); 10] = [
+    ("↑↓", "move", 9),
+    ("r", "refresh", 2),
+    ("space", "keep alive", 1),
+    ("c", "copy", 5),
+    ("o", "console", 6),
+    ("n", "new", 7),
+    ("/", "filter", 4),
+    ("s", "settings", 8),
+    ("?", "help", 0),
+    ("q", "quit", 3),
 ];
 const KEY_GAP: usize = 2;
+
+fn list_keys(width: usize) -> Vec<(&'static str, &'static str)> {
+    let mut keys = LIST_KEYS.to_vec();
+    let plain = |keys: &[(&'static str, &'static str, u8)]| -> Vec<(&'static str, &'static str)> {
+        keys.iter().map(|(key, label, _)| (*key, *label)).collect()
+    };
+    while keys.len() > 1 && keys_width(&plain(&keys)) > width {
+        let last = keys.iter().map(|(_, _, rank)| *rank).max().unwrap_or(0);
+        keys.retain(|(_, _, rank)| *rank != last);
+    }
+    plain(&keys)
+}
 
 fn keys_width(keys: &[(&str, &str)]) -> usize {
     keys.iter()
@@ -346,13 +373,12 @@ fn hint_line(model: &Model, width: u16) -> Line<'static> {
             Screen::Settings { .. } => vec![("↑↓", "move"), ("←→", "adjust"), ("Esc", "back")],
             Screen::Details => vec![
                 ("r", "refresh"),
-                ("space", "keep"),
+                ("space", "keep alive"),
                 ("c", "copy env"),
                 ("o", "console"),
                 ("Esc", "back"),
             ],
-            Screen::List if keys_width(&LIST_KEYS) <= usize::from(width) => LIST_KEYS.to_vec(),
-            Screen::List => LIST_KEYS_COMPACT.to_vec(),
+            Screen::List => list_keys(usize::from(width)),
         }
     };
     let mut spans = Vec::new();
@@ -477,11 +503,12 @@ fn draw_list(frame: &mut Frame, area: Rect, model: &Model) {
     ];
     let mut header = vec!["", "SESSION", "STATUS"];
     if show_bar {
+        // The bar and the time beside it are one reading, under one header.
         widths.push(Constraint::Length(BAR_WIDTH as u16));
-        header.push("");
+        header.push("LEFT");
     }
     widths.push(Constraint::Length(LEFT_WIDTH as u16));
-    header.push("LEFT");
+    header.push(if show_bar { "" } else { "LEFT" });
     if show_scope {
         widths.push(Constraint::Length(SCOPE_WIDTH as u16));
         header.push("ACCOUNT");
@@ -829,26 +856,33 @@ fn draw_add(frame: &mut Frame, area: Rect, add: &AddView, now: DateTime<Utc>) {
 fn draw_help(frame: &mut Frame, area: Rect) {
     let keys = [
         ("↑ ↓  k j", "move the cursor"),
-        ("g  G", "jump to the first / last session"),
+        ("PgUp PgDn", "move a page"),
+        ("g G  Home End", "jump to the first / last session"),
         (
-            "Enter",
+            "Enter  → l",
             "open details (when they are not already beside the list)",
         ),
+        ("/", "filter by name (Esc clears)"),
         ("r", "refresh now — signs in or asks for a code if needed"),
-        ("space", "keep the session alive while stayin runs"),
+        (
+            "space",
+            "keep the session alive while stayin runs: renewed before it expires",
+        ),
         ("c", "copy export lines to the clipboard"),
         ("y", "copy the session name"),
         ("o", "open the web console in a browser"),
         ("n", "add a session from your SSO portal"),
-        ("/", "filter by name (Esc clears)"),
         ("s", "settings"),
-        ("q", "quit"),
+        (
+            "Esc  q",
+            "close a screen; q on the list quits, Ctrl+C quits anywhere",
+        ),
     ];
     let mut lines: Vec<Line> = keys
         .iter()
         .map(|(key, label)| {
             Line::from(vec![
-                Span::styled(format!("{key:<10}"), bold(ACCENT)),
+                Span::styled(format!("{key:<15}"), bold(ACCENT)),
                 Span::raw(*label),
             ])
         })
@@ -996,18 +1030,18 @@ mod tests {
         let bar = |minutes: i64| life_bar(Some(now() + Duration::minutes(minutes)), now(), lead);
         assert_eq!(
             bar(120),
-            ("████████".to_string(), String::new(), Color::Green)
+            ("━━━━━━━━".to_string(), String::new(), Color::Green)
         );
         assert_eq!(
             bar(30),
-            ("████".to_string(), "░░░░".to_string(), Color::Green)
+            ("━━━━".to_string(), "────".to_string(), Color::Green)
         );
         assert_eq!(
             bar(3),
-            ("█".to_string(), "░░░░░░░".to_string(), Color::Yellow)
+            ("━".to_string(), "───────".to_string(), Color::Yellow)
         );
         assert_eq!(bar(-1).0, "");
-        assert_eq!(life_bar(None, now(), lead).1, "░░░░░░░░");
+        assert_eq!(life_bar(None, now(), lead).1, "────────");
     }
 
     #[test]
@@ -1100,10 +1134,10 @@ mod tests {
         assert!(screen.contains("prod-admin"), "{screen}");
         assert!(screen.contains("needs-login"));
         assert!(!screen.contains("111111111111"));
-        assert!(!screen.contains('█'));
+        assert!(!screen.contains('━'));
         // The legend folds to what fits rather than being cut mid-word.
         assert!(
-            screen.contains("r refresh  space keep  ? help  q quit"),
+            screen.contains("r refresh  space keep alive  ? help"),
             "{screen}"
         );
     }
@@ -1124,7 +1158,7 @@ mod tests {
     #[test]
     fn the_hint_under_the_list_follows_the_cursor() {
         let mut model = three();
-        assert!(!cursor_hint(&model).contains("—"));
+        assert!(cursor_hint(&model).contains("renews itself 5 min before it expires"));
         press(&mut model, KeyCode::Down);
         assert!(cursor_hint(&model).contains("no login needed"));
         press(&mut model, KeyCode::Down);
@@ -1132,6 +1166,28 @@ mod tests {
 
         let nothing_kept = self::model(vec![session("dev", Status::Valid, Some(47), false)]);
         assert!(cursor_hint(&nothing_kept).contains("nothing is kept alive yet"));
+
+        let one_kept = self::model(vec![
+            session("dev", Status::Valid, Some(47), false),
+            session("prod", Status::Valid, Some(47), true),
+        ]);
+        assert!(cursor_hint(&one_kept).contains("it will expire · space keeps it alive"));
+    }
+
+    #[test]
+    fn the_legend_drops_whole_keys_as_the_terminal_narrows() {
+        let labels = |width| {
+            list_keys(width)
+                .iter()
+                .map(|(key, _)| *key)
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert_eq!(labels(200), "↑↓ r space c o n / s ? q");
+        assert_eq!(labels(88), "r space c o n / ? q");
+        assert_eq!(labels(61), "r space c / ? q");
+        assert_eq!(labels(42), "r space ?");
+        assert_eq!(labels(3), "?");
     }
 
     #[test]

@@ -24,6 +24,10 @@ const MAX_CODE_LENGTH: usize = 6;
 /// Rows a page key moves by.
 const PAGE: usize = 10;
 
+fn ctrl(key: KeyEvent) -> bool {
+    key.modifiers.contains(KeyModifiers::CONTROL)
+}
+
 /// Something the user asked to do with a session's credentials.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -618,13 +622,11 @@ impl Model {
             Screen::List => self.on_list_key(key),
             Screen::Details => self.on_details_key(key),
             Screen::Help => {
-                // Any key dismisses help, so it can never trap anyone.
+                // Any key dismisses help, so it can never trap anyone. That
+                // includes `q`: it closes a screen everywhere else too, and
+                // only quits from the list.
                 self.screen = Screen::List;
-                if key.code == KeyCode::Char('q') {
-                    vec![Effect::Quit]
-                } else {
-                    Vec::new()
-                }
+                Vec::new()
             }
             Screen::Settings { cursor } => self.on_settings_key(key, cursor),
         }
@@ -735,8 +737,16 @@ impl Model {
                     }
                     KeyCode::Up => *cursor = cursor.saturating_sub(1),
                     KeyCode::Down => *cursor = (*cursor + 1).min(last),
+                    // Letters filter here, so the cursor also answers to the
+                    // Ctrl pair every type-to-filter picker uses.
+                    KeyCode::Char('p') if ctrl(key) => *cursor = cursor.saturating_sub(1),
+                    KeyCode::Char('n') if ctrl(key) => *cursor = (*cursor + 1).min(last),
                     KeyCode::PageUp => *cursor = cursor.saturating_sub(PAGE),
                     KeyCode::PageDown => *cursor = (*cursor + PAGE).min(last),
+                    KeyCode::Char('u') if ctrl(key) => {
+                        filter.clear();
+                        *cursor = 0;
+                    }
                     KeyCode::Enter => {
                         if let Some(choice) = matching.get(*cursor) {
                             let value = choice.value.clone();
@@ -750,7 +760,7 @@ impl Model {
                     }
                     // Typing filters straight away: every picker here is a
                     // "find one out of dozens" moment.
-                    KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    KeyCode::Char(c) if !ctrl(key) => {
                         filter.push(c);
                         *cursor = 0;
                     }
@@ -773,7 +783,11 @@ impl Model {
                     value.pop();
                     return vec![Effect::AddCheck(value.clone())];
                 }
-                KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                KeyCode::Char('u') if ctrl(key) => {
+                    value.clear();
+                    return vec![Effect::AddCheck(String::new())];
+                }
+                KeyCode::Char(c) if !ctrl(key) => {
                     value.push(c);
                     return vec![Effect::AddCheck(value.clone())];
                 }
@@ -790,12 +804,14 @@ impl Model {
                 self.filtering = false;
                 self.filter.clear();
             }
+            // The arrows still move while typing: narrow, pick, act.
+            KeyCode::Up => self.cursor = self.cursor.saturating_sub(1),
+            KeyCode::Down => self.cursor += 1,
             KeyCode::Backspace => {
                 self.filter.pop();
             }
-            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.filter.push(c)
-            }
+            KeyCode::Char('u') if ctrl(key) => self.filter.clear(),
+            KeyCode::Char(c) if !ctrl(key) => self.filter.push(c),
             _ => {}
         }
         self.clamp_cursor();
@@ -823,7 +839,9 @@ impl Model {
                 self.add = Some(AddView::Loading);
                 return vec![Effect::AddStart];
             }
-            KeyCode::Enter if !self.wide && self.current().is_some() => {
+            KeyCode::Enter | KeyCode::Right | KeyCode::Char('l')
+                if !self.wide && self.current().is_some() =>
+            {
                 self.screen = Screen::Details
             }
             _ => return self.on_session_key(key),
@@ -833,7 +851,11 @@ impl Model {
 
     fn on_details_key(&mut self, key: KeyEvent) -> Vec<Effect> {
         match key.code {
-            KeyCode::Esc | KeyCode::Left | KeyCode::Enter | KeyCode::Char('q') => {
+            KeyCode::Esc
+            | KeyCode::Left
+            | KeyCode::Char('h')
+            | KeyCode::Enter
+            | KeyCode::Char('q') => {
                 self.screen = Screen::List;
                 Vec::new()
             }
@@ -1427,6 +1449,47 @@ mod tests {
     }
 
     #[test]
+    fn q_closes_help_instead_of_quitting() {
+        let mut model = model();
+        press(&mut model, '?');
+        assert_eq!(press(&mut model, 'q'), []);
+        assert_eq!(model.screen, Screen::List);
+    }
+
+    #[test]
+    fn l_opens_details_and_h_goes_back_like_the_arrows() {
+        let mut model = model();
+        press(&mut model, 'l');
+        assert_eq!(model.screen, Screen::Details);
+        press(&mut model, 'h');
+        assert_eq!(model.screen, Screen::List);
+        model.update(key(KeyCode::Right));
+        assert_eq!(model.screen, Screen::Details);
+        model.update(key(KeyCode::Left));
+        assert_eq!(model.screen, Screen::List);
+    }
+
+    #[test]
+    fn the_arrows_move_while_filtering_and_ctrl_u_clears_the_filter() {
+        let mut model = model();
+        press(&mut model, '/');
+        press(&mut model, 'p');
+        assert_eq!(model.visible().len(), 2);
+        model.update(key(KeyCode::Down));
+        assert_eq!(model.cursor, 1);
+        model.update(key(KeyCode::Down));
+        assert_eq!(model.cursor, 1);
+        model.update(key(KeyCode::Up));
+        assert_eq!(model.cursor, 0);
+        model.update(Msg::Key(KeyEvent::new(
+            KeyCode::Char('u'),
+            KeyModifiers::CONTROL,
+        )));
+        assert!(model.filter.is_empty());
+        assert!(model.filtering);
+    }
+
+    #[test]
     fn quitting_works_from_the_list_and_with_ctrl_c_anywhere() {
         let mut model = model();
         assert_eq!(press(&mut model, 'q'), [Effect::Quit]);
@@ -1479,6 +1542,24 @@ mod tests {
             [Effect::AddAdvance(Some("production-eu".into()))]
         );
         assert_eq!(model.add, Some(AddView::Loading));
+    }
+
+    #[test]
+    fn the_add_wizard_moves_with_ctrl_n_and_ctrl_p_and_clears_with_ctrl_u() {
+        let ctrl = |c| Msg::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
+        let mut model = model();
+        press(&mut model, 'n');
+        model.update(choose_step(&["Dev", "Prod", "Production-EU"]));
+        press(&mut model, 'x');
+        model.update(ctrl('u'));
+        assert!(matches!(&model.add, Some(AddView::Choose { filter, .. }) if filter.is_empty()));
+        model.update(ctrl('n'));
+        model.update(ctrl('n'));
+        model.update(ctrl('p'));
+        assert_eq!(
+            model.update(key(KeyCode::Enter)),
+            [Effect::AddAdvance(Some("prod".into()))]
+        );
     }
 
     #[test]
