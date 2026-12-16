@@ -81,4 +81,4 @@ Still exercised only against scripted answers: the launchd half of `stayin servi
 
 ## Publishing
 
-The repository is public and a `v*` tag publishes a release with binaries. The release notes are written from the commit messages since the previous tag (`cliff.toml`): `feat`, `fix`, `perf` and `docs` commits appear in them, so their first line is read by users. Pushing, tagging and publishing a crate each need the owner's explicit go-ahead. Commit only when asked. Commit messages follow Conventional Commits.
+The repository is public and a `v*` tag publishes a release with binaries. The release notes are written from the commit messages since the previous tag (`cliff.toml`): `feat`, `fix`, `perf` and `docs` commits appear in them, so their first line is read by users. The same tag publishes the crate to crates.io, last, through Trusted Publishing: no token is stored, crates.io trusts `release.yml` of this repository. A version on crates.io cannot be removed, so a tag is final. Pushing and tagging each need the owner's explicit go-ahead. Commit only when asked. Commit messages follow Conventional Commits.

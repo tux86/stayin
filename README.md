@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/tux86/stayin/actions/workflows/ci.yml/badge.svg)](https://github.com/tux86/stayin/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/tux86/stayin)](https://github.com/tux86/stayin/releases/latest)
+[![crates.io](https://img.shields.io/crates/v/stayin)](https://crates.io/crates/stayin)
 [![License: MIT](https://img.shields.io/github/license/tux86/stayin)](LICENSE)
 ![Platforms: Linux and macOS](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS-blue)
 
@@ -32,7 +33,7 @@ This downloads the binary for your machine (Linux or macOS, x86_64 or arm64) fro
 Or build it from source with [Rust](https://rustup.rs):
 
 ```bash
-cargo install --git https://github.com/tux86/stayin
+cargo install stayin
 ```
 
 ### Update
@@ -42,7 +43,7 @@ stayin update            # install the latest release
 stayin update --check    # only say whether there is one
 ```
 
-`update` does what the install script does: it downloads the release for your machine, checks its checksum, checks that the new binary runs, and replaces the old one in a single step. stayin never looks for a new version by itself; this command is the only time it contacts GitHub. A dashboard that is open keeps running the old version until you restart it. If you installed with cargo, update with `cargo install --git https://github.com/tux86/stayin --force`.
+`update` does what the install script does: it downloads the release for your machine, checks its checksum, checks that the new binary runs, and replaces the old one in a single step. stayin never looks for a new version by itself; this command is the only time it contacts GitHub. A dashboard that is open keeps running the old version until you restart it. If you installed with cargo, update with `cargo install stayin`.
 
 The checksum shows a download arrived intact, not who built it. From v0.3.0 on, each archive also carries a signed [build attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations): proof that it was built by this repository's release workflow from the tagged commit. To check one yourself with the [GitHub CLI](https://cli.github.com):
 

@@ -192,7 +192,7 @@ fn update(
     // record of what is installed, and builds for this exact machine.
     if exe.components().any(|part| part.as_os_str() == ".cargo") {
         return Err(format!(
-            "{} was installed with cargo. Update it with: cargo install --git {REPOSITORY} --force",
+            "{} was installed with cargo. Update it with: cargo install stayin",
             exe.display()
         ));
     }
@@ -463,7 +463,7 @@ mod tests {
         fs::write(&exe, "the old binary").unwrap();
         let (code, _, err) = update(&releases, &exe, false);
         assert_eq!(code, 1);
-        assert!(err.contains("cargo install --git"), "{err}");
+        assert!(err.contains("cargo install stayin"), "{err}");
         assert!(releases.downloads.borrow().is_empty());
     }
 

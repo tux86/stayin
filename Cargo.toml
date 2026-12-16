@@ -8,6 +8,10 @@ license = "MIT"
 repository = "https://github.com/tux86/stayin"
 keywords = ["aws", "sso", "credentials", "tui", "cli"]
 categories = ["command-line-utilities", "authentication"]
+readme = "README.md"
+# What crates.io ships: enough to build and test, not the demo recording, the
+# workflows or the notes for contributors.
+include = ["src/**", "tests/**", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE"]
 
 [dependencies]
 base64 = "0.23.1"
