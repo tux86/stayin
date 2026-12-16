@@ -9,7 +9,7 @@
 //! tested without it.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -41,11 +41,10 @@ impl Default for GitHub {
 
 impl GitHub {
     pub fn new() -> Self {
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(10))
-            .timeout(Duration::from_secs(120))
-            .user_agent(concat!("stayin/", env!("CARGO_PKG_VERSION")))
-            .build();
+        let agent = crate::net::agent_config()
+            .timeout_global(Some(Duration::from_secs(120)))
+            .build()
+            .new_agent();
         Self { agent }
     }
 }
@@ -54,41 +53,43 @@ impl Releases for GitHub {
     /// `/releases/latest` redirects to the page of the latest tag. Reading
     /// where it points needs no API and so meets no API rate limit.
     fn latest(&self) -> Result<String, String> {
-        let response = ureq::AgentBuilder::new()
-            .redirects(0)
-            .timeout(Duration::from_secs(30))
-            .user_agent(concat!("stayin/", env!("CARGO_PKG_VERSION")))
+        // The redirect is the answer, so it is read, not followed.
+        let response = crate::net::agent_config()
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .timeout_global(Some(Duration::from_secs(30)))
             .build()
-            .get(&format!("{REPOSITORY}/releases/latest"))
+            .new_agent()
+            .get(format!("{REPOSITORY}/releases/latest"))
             .call()
-            .map_err(|error| format!("could not reach GitHub: {}", network_error(error)))?;
+            .map_err(|error| format!("could not reach GitHub: {}", crate::net::failure(&error)))?;
         response
-            .header("location")
+            .headers()
+            .get("location")
+            .and_then(|location| location.to_str().ok())
             .and_then(|location| location.rsplit_once("/tag/"))
             .map(|(_, tag)| tag.to_string())
             .ok_or_else(|| "GitHub did not say which release is the latest".to_string())
     }
 
     fn download(&self, tag: &str, file: &str) -> Result<Vec<u8>, String> {
+        let failed = |why: String| format!("could not download {file}: {why}");
         let response = self
             .agent
-            .get(&format!("{REPOSITORY}/releases/download/{tag}/{file}"))
+            .get(format!("{REPOSITORY}/releases/download/{tag}/{file}"))
             .call()
-            .map_err(|error| format!("could not download {file}: {}", network_error(error)))?;
-        let mut bytes = Vec::new();
+            .map_err(|error| failed(crate::net::failure(&error)))?;
+        // An error status is an answer here (`net`), and its body is not the file.
+        let status = response.status().as_u16();
+        if status >= 400 {
+            return Err(failed(format!("HTTP {status}")));
+        }
         response
-            .into_reader()
-            .take(MAX_DOWNLOAD_BYTES)
-            .read_to_end(&mut bytes)
-            .map_err(|error| format!("could not download {file}: {error}"))?;
-        Ok(bytes)
-    }
-}
-
-fn network_error(error: ureq::Error) -> String {
-    match error {
-        ureq::Error::Status(status, _) => format!("HTTP {status}"),
-        ureq::Error::Transport(transport) => transport.kind().to_string(),
+            .into_body()
+            .into_with_config()
+            .limit(MAX_DOWNLOAD_BYTES)
+            .read_to_vec()
+            .map_err(|error| failed(crate::net::failure(&error)))
     }
 }
 

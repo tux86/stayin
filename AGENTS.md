@@ -27,6 +27,7 @@ src/
 ├── main.rs            # thin: parse arguments, call the library
 ├── lib.rs
 ├── app.rs             # providers + settings every entry point starts from; demo mode
+├── net.rs             # the HTTPS client every network call uses; URL-free error text
 ├── os.rs              # clipboard, browser, desktop notifications (best effort)
 ├── service.rs         # `stayin service`: `watch` under systemd or launchd, behind the System trait
 ├── update.rs          # `stayin update`: the Releases trait, GitHub, the binary swap
@@ -74,6 +75,8 @@ Every module carries its unit tests. Test names are sentences that state the beh
 Verified on a real Identity Center portal (2026-12-15): the device login, one login serving several `[sso-session]` blocks of the same portal, the role-credential fetch, and AWS accepting the result. Request signing was checked against the real STS. An ended portal session answers a refresh grant with `InvalidRequestException`; that came from this test, not from documentation.
 
 Verified on the same portal (2026-12-16): a silent refresh-token renewal the day after the login (with no terminal attached, one renewal rewrote the cache of all five sibling `[sso-session]` blocks), the account and role listings of the add flow (browsed, nothing saved), `stayin use` through the zsh hook, and the console sign-in token request being accepted.
+
+Verified against the real services after the move to ureq 3 (2026-12-16), without a portal session: the OIDC client registration, an OAuth error and a header-named error being read from 4xx answers, and STS accepting a signed request (it answered `AccessDenied` for a role that does not exist, and `SignatureDoesNotMatch` for a wrong secret). The SSO portal calls that need a login were not replayed on ureq 3.
 
 Verified on a real machine (2026-12-16): `stayin update` replacing a 0.2.0 binary from the published release, the release archives' attestation, and `stayin service` installing, restarting and removing a systemd user unit on Linux.
 
