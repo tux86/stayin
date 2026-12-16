@@ -23,6 +23,12 @@ pub enum Command {
         keep: bool,
     },
     Watch,
+    Use {
+        session: String,
+    },
+    Init {
+        shell: String,
+    },
     Version,
     Help,
 }
@@ -35,11 +41,13 @@ Usage:
   stayin ls [--json]              list sessions and what each one needs
   stayin login [session]          sign in or renew now (all kept sessions if none is named)
   stayin run <session> -- <cmd>   run a command with the session's credentials
+  stayin use <session>            make a session the current one in this shell (needs the hook below)
   stayin env <session>            print export lines, for eval \"$(stayin env <session>)\"
   stayin env <session> --json     print the credential_process payload
   stayin keep <session>           keep a session alive automatically
   stayin drop <session>           stop keeping it alive
   stayin watch                    keep sessions alive without the dashboard
+  stayin init bash|zsh            print the shell hook that `stayin use` needs
   stayin --version | --help
 
 Examples:
@@ -51,9 +59,30 @@ Examples:
   #   [profile prod-auto]
   #   credential_process = stayin env prod --json
 
+Shell hook, once, in ~/.zshrc or ~/.bashrc:
+  eval \"$(stayin init zsh)\"
+
 Environment:
   STAYIN_DEMO=1   run against built-in sample data, fully offline
   STAYIN_DEBUG=1  print failed AWS calls (error names only, never tokens)
+";
+
+/// The shells `stayin init` has a hook for. They share one.
+pub const SHELLS: &[&str] = &["bash", "zsh"];
+
+/// A shell function in front of the binary. A program cannot change the
+/// environment of the shell that started it, so `use` prints shell lines and
+/// this evaluates them; every other command passes straight through.
+pub const SHELL_HOOK: &str = "\
+stayin() {
+  if [ \"$1\" = use ]; then
+    __stayin_lines=\"$(command stayin \"$@\")\" || return
+    eval \"$__stayin_lines\"
+    unset __stayin_lines
+  else
+    command stayin \"$@\"
+  fi
+}
 ";
 
 pub fn parse(args: &[String]) -> Result<Command, String> {
@@ -101,6 +130,21 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
                 keep: command == "keep",
             })
         }
+        "use" => {
+            let (_, mut positional) = split_flags(rest, &[])?;
+            if positional.is_empty() {
+                return Err("use needs a session name".to_string());
+            }
+            let session = positional.remove(0);
+            no_more("use", &positional)?;
+            Ok(Command::Use { session })
+        }
+        "init" => match rest {
+            [shell] if SHELLS.contains(&shell.as_str()) => Ok(Command::Init {
+                shell: shell.clone(),
+            }),
+            _ => Err(format!("init needs a shell: {}", SHELLS.join(" or "))),
+        },
         "watch" => {
             no_more("watch", rest)?;
             Ok(Command::Watch)
@@ -179,6 +223,25 @@ mod tests {
             parsed("run prod -- aws s3 ls"),
             parsed("exec prod aws s3 ls")
         );
+    }
+
+    #[test]
+    fn use_takes_one_session_and_init_a_known_shell() {
+        assert_eq!(
+            parsed("use prod"),
+            Ok(Command::Use {
+                session: "prod".into()
+            })
+        );
+        assert!(parsed("use").unwrap_err().contains("session name"));
+        assert_eq!(
+            parsed("init zsh"),
+            Ok(Command::Init {
+                shell: "zsh".into()
+            })
+        );
+        assert!(parsed("init fish").unwrap_err().contains("bash or zsh"));
+        assert!(parsed("init").unwrap_err().contains("bash or zsh"));
     }
 
     #[test]

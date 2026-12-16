@@ -57,6 +57,31 @@ impl Material {
     }
 }
 
+/// What a shell changes to make one session the current one: every command
+/// typed afterwards uses it, and keeps working as stayin renews it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Selection {
+    pub set: Vec<(String, String)>,
+    /// Variables that would override the selection if left in place.
+    pub unset: Vec<String>,
+}
+
+impl Selection {
+    /// Shell lines for `eval`, in POSIX syntax.
+    pub fn shell_block(&self) -> String {
+        let mut lines = Vec::new();
+        if !self.unset.is_empty() {
+            lines.push(format!("unset {}", self.unset.join(" ")));
+        }
+        lines.extend(
+            self.set
+                .iter()
+                .map(|(name, value)| format!("export {name}={}", shell_quote(value))),
+        );
+        lines.join("\n")
+    }
+}
+
 /// An interactive login that has to happen before credentials can be fetched.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoginRequest {
@@ -136,6 +161,12 @@ pub trait Provider: Send + Sync {
     /// with the fresh credentials must not.
     fn inherits(&self, _variable: &str) -> bool {
         true
+    }
+
+    /// How a shell makes this session its current one, where the provider's
+    /// tools have such a notion (an AWS profile, a Kubernetes context).
+    fn selection(&self, _name: &str) -> Option<Selection> {
+        None
     }
 
     /// The payload for tools that fetch credentials themselves by running a
@@ -218,6 +249,18 @@ mod tests {
         assert_eq!(
             material.export_block(),
             "export A=abc+/=\nexport B='it'\\''s a $value'\nexport C=''"
+        );
+    }
+
+    #[test]
+    fn a_selection_unsets_first_then_exports_quoted_values() {
+        let selection = Selection {
+            set: vec![("AWS_PROFILE".into(), "my prod".into())],
+            unset: vec!["AWS_ACCESS_KEY_ID".into(), "AWS_SESSION_TOKEN".into()],
+        };
+        assert_eq!(
+            selection.shell_block(),
+            "unset AWS_ACCESS_KEY_ID AWS_SESSION_TOKEN\nexport AWS_PROFILE='my prod'"
         );
     }
 }

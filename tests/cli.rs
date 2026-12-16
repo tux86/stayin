@@ -212,3 +212,59 @@ fn the_dashboard_refuses_to_start_without_a_terminal() {
     assert_eq!(output.status.code(), Some(1));
     assert!(stderr(&output).contains("needs a terminal"));
 }
+
+#[test]
+fn use_prints_shell_lines_that_select_the_session() {
+    let output = stayin(&["use", "acme-dev"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let lines = stdout(&output);
+    assert!(lines.starts_with("unset "), "{lines}");
+    assert!(lines.contains("export AWS_PROFILE=acme-dev"), "{lines}");
+    // No secret reaches the shell: the profile is named, not copied.
+    assert!(!lines.contains("AWS_SECRET_ACCESS_KEY="), "{lines}");
+    assert!(stderr(&output).contains("Now using acme-dev"));
+}
+
+#[test]
+fn use_fails_without_output_when_the_session_needs_a_human() {
+    let output = stayin(&["use", "data-platform"]);
+    assert!(!output.status.success());
+    assert!(stdout(&output).is_empty());
+}
+
+/// The hook, in a real shell: `use` changes the shell's own environment, a
+/// failed `use` changes nothing, and other commands pass straight through.
+#[test]
+fn the_shell_hook_switches_the_session_of_the_shell_itself() {
+    let binary = std::path::Path::new(env!("CARGO_BIN_EXE_stayin"));
+    let script = r#"
+        eval "$(stayin init bash)"
+        export AWS_SESSION_TOKEN=stale
+        stayin use acme-dev 2>/dev/null || exit 1
+        echo "profile=$AWS_PROFILE token=${AWS_SESSION_TOKEN-unset}"
+        stayin use nope 2>/dev/null; echo "failed=$? profile=$AWS_PROFILE"
+        stayin --version
+    "#;
+    let path = format!(
+        "{}:{}",
+        binary.parent().unwrap().display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let output = Command::new("bash")
+        .args(["-c", script])
+        .env("PATH", path)
+        .env("STAYIN_DEMO", "1")
+        .env_remove("AWS_PROFILE")
+        .stdin(Stdio::null())
+        .output()
+        .expect("bash runs");
+    let lines: Vec<String> = stdout(&output).lines().map(str::to_string).collect();
+    assert_eq!(
+        lines[0],
+        "profile=acme-dev token=unset",
+        "{}",
+        stderr(&output)
+    );
+    assert_eq!(lines[1], "failed=1 profile=acme-dev");
+    assert!(lines[2].starts_with("stayin "));
+}

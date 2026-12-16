@@ -1,4 +1,4 @@
-use std::io::{stderr, stdout};
+use std::io::{IsTerminal, stderr, stdout};
 use std::process::ExitCode;
 
 use stayin::app::App;
@@ -17,6 +17,7 @@ fn main() -> ExitCode {
     match command {
         Command::Version => println!("stayin {}", env!("CARGO_PKG_VERSION")),
         Command::Help => print!("{}", args::HELP),
+        Command::Init { .. } => print!("{}", args::SHELL_HOOK),
         command => return ExitCode::from(u8::try_from(run(command)).unwrap_or(1)),
     }
     ExitCode::SUCCESS
@@ -33,7 +34,7 @@ fn run(command: Command) -> i32 {
     };
     let (mut out, mut err) = (stdout(), stderr());
     match command {
-        Command::Version | Command::Help => 0,
+        Command::Version | Command::Help | Command::Init { .. } => 0,
         Command::Dashboard => match stayin::tui::run(app) {
             Ok(()) => 0,
             Err(error) => {
@@ -46,6 +47,10 @@ fn run(command: Command) -> i32 {
         Command::Env { session, json } => commands::env(&app, &session, json, &mut out, &mut err),
         Command::Run { session, command } => commands::run(app, &session, &command, &mut err),
         Command::Keep { session, keep } => commands::keep(&app, &session, keep, &mut out, &mut err),
+        Command::Use { session } => {
+            let captured = !out.is_terminal();
+            commands::use_session(&app, &session, captured, &mut out, &mut err)
+        }
         Command::Watch => commands::watch(&app, &mut out, &mut err),
     }
 }

@@ -37,6 +37,7 @@ stayin                          # the dashboard
 stayin ls                       # sessions and what each one needs
 stayin login prod               # sign in or renew now
 stayin run prod -- terraform plan
+stayin use prod                 # this shell now uses prod
 eval "$(stayin env prod)"
 stayin keep prod                # keep it alive automatically
 stayin watch                    # keep sessions alive without the dashboard
@@ -55,6 +56,23 @@ stayin run prod -- aws s3 ls
 ```
 
 The credentials go into that command's environment and nowhere else. A stale `AWS_PROFILE` or session token inherited from your shell is dropped, so it cannot override them. The exit code is the command's.
+
+### Switch the session your shell uses
+
+Add the hook once to `~/.zshrc` or `~/.bashrc`:
+
+```bash
+eval "$(stayin init zsh)"    # or: stayin init bash
+```
+
+Then:
+
+```bash
+stayin use prod
+aws s3 ls                    # runs as prod, and so does everything else in this shell
+```
+
+`use` signs you in if needed, then points the shell at the session by name (`AWS_PROFILE`) and clears any exported keys that would override it. No secret is copied into the shell, so there is nothing in it to expire: as long as stayin keeps the session alive, the shell keeps working.
 
 ### Let your tools fetch credentials themselves
 

@@ -17,7 +17,7 @@ use super::sigv4::percent_encode;
 use super::{credfile, sso};
 use crate::core::provider::{
     Acquired, AddFlow, CodeRequest, Codes, LoginCompletion, LoginPrompt, LoginRequest, Material,
-    Mode, Provider,
+    Mode, Provider, Selection,
 };
 use crate::core::session::{Fact, Login, Session, SessionId, Status, Tone};
 
@@ -26,6 +26,16 @@ pub const ID: &str = "aws";
 const ACCESS_KEY: &str = "AWS_ACCESS_KEY_ID";
 const SECRET_KEY: &str = "AWS_SECRET_ACCESS_KEY";
 const SESSION_TOKEN: &str = "AWS_SESSION_TOKEN";
+
+/// Variables that take precedence over a named profile.
+const OVERRIDES: &[&str] = &[
+    ACCESS_KEY,
+    SECRET_KEY,
+    SESSION_TOKEN,
+    "AWS_SECURITY_TOKEN",
+    "AWS_CREDENTIAL_EXPIRATION",
+    "AWS_DEFAULT_PROFILE",
+];
 
 /// Guards against a `source_profile` cycle that config alone cannot rule out.
 const MAX_CHAIN_DEPTH: usize = 8;
@@ -290,6 +300,16 @@ impl Provider for AwsProvider {
         ) || variable.starts_with("AWS_ACCESS_KEY")
             || variable.starts_with("AWS_SECRET")
             || variable.starts_with("AWS_SESSION"))
+    }
+
+    /// Name the profile rather than export its keys: the credentials file is
+    /// what stayin keeps fresh, so the shell never holds a copy that expires.
+    /// Keys already exported would win over the profile, so they go.
+    fn selection(&self, name: &str) -> Option<Selection> {
+        Some(Selection {
+            set: vec![("AWS_PROFILE".to_string(), name.to_string())],
+            unset: OVERRIDES.iter().map(|name| name.to_string()).collect(),
+        })
     }
 
     /// The `credential_process` payload. `Expiration` matters: without it the
@@ -620,6 +640,21 @@ source_profile = ci
         }
         for kept in ["AWS_REGION", "AWS_PAGER", "PATH", "HOME"] {
             assert!(provider.inherits(kept), "{kept}");
+        }
+    }
+
+    #[test]
+    fn selecting_a_session_names_the_profile_and_clears_what_would_override_it() {
+        let (_dir, provider, _) = provider();
+        let selection = provider.selection("prod").unwrap();
+        assert_eq!(
+            selection.set,
+            vec![("AWS_PROFILE".to_string(), "prod".to_string())]
+        );
+        assert!(selection.unset.contains(&"AWS_SESSION_TOKEN".to_string()));
+        // Anything cleared from a shell is also kept away from `stayin run`.
+        for variable in &selection.unset {
+            assert!(!provider.inherits(variable), "{variable}");
         }
     }
 

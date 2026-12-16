@@ -187,6 +187,54 @@ pub fn env(
     0
 }
 
+/// Print the shell lines that make a session the current one. They are only
+/// useful evaluated by the shell, so when nothing is capturing them, say how
+/// to set that up instead of printing lines nobody will run.
+pub fn use_session(
+    app: &App,
+    name: &str,
+    captured: bool,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
+    if !captured {
+        return fail(
+            err,
+            &format!(
+                "`use` changes your shell, which needs a hook. Add this to ~/.zshrc or ~/.bashrc:\n  \
+                 eval \"$(stayin init zsh)\"\nor, just this once:\n  eval \"$(stayin use {name})\""
+            ),
+        );
+    }
+    let (id, provider) = match locate(app, name) {
+        Ok(found) => found,
+        Err(error) => return fail(err, &error),
+    };
+    let Some(selection) = provider.selection(&id.name) else {
+        return fail(
+            err,
+            &format!(
+                "{name}: the {} provider has no current session to switch; use `stayin run` or `stayin env`",
+                provider.id()
+            ),
+        );
+    };
+    let mut prompts = TerminalPrompts {
+        provider: Arc::clone(&provider),
+    };
+    let material = match obtain_with(app, &id, Mode::Ensure, &mut prompts) {
+        Ok(material) => material,
+        Err(error) => return fail(err, &error),
+    };
+    let left = material
+        .expires_at
+        .map(|at| format!(", {} left", time_left(Some(at), Utc::now())))
+        .unwrap_or_default();
+    let _ = writeln!(err, "Now using {name}{left}");
+    let _ = writeln!(out, "{}", selection.shell_block());
+    0
+}
+
 /// Takes the app by value: the command replaces this process, so anything
 /// the app holds (the demo's temporary directory) has to be released first.
 pub fn run(app: App, name: &str, command: &[String], err: &mut dyn Write) -> i32 {
@@ -524,6 +572,17 @@ mod tests {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         assert_eq!(keep(&app, "aws:deleted", false, &mut out, &mut err), 0);
         assert!(app.store.load().keep.is_empty());
+    }
+
+    #[test]
+    fn use_typed_without_the_hook_explains_the_hook_and_prints_no_shell_lines() {
+        let (_dir, app) = sandbox();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert_eq!(use_session(&app, "dev", false, &mut out, &mut err), 1);
+        assert!(out.is_empty());
+        let message = String::from_utf8(err).unwrap();
+        assert!(message.contains("stayin init zsh"), "{message}");
+        assert!(message.contains("eval \"$(stayin use dev)\""), "{message}");
     }
 
     #[test]
