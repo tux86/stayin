@@ -15,6 +15,7 @@ cargo fmt                                   # default rustfmt, no config
 cargo build --release                       # target/release/stayin
 STAYIN_DEMO=1 cargo run                     # the dashboard on sample data, no network
 scripts/drive.py 100x24 wait:1 snap:start key:q -- target/debug/stayin   # drive the dashboard without a human
+vhs docs/demo.tape                          # re-record docs/demo.gif (the README's demo) after a UI change; needs a release build
 ```
 
 Run the first three before calling a change done. If cargo is not on PATH: `export PATH="$HOME/.cargo/bin:$PATH"`.

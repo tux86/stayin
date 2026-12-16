@@ -2,20 +2,7 @@
 
 **Stay signed in.** A terminal dashboard that keeps your credentials alive: every session that expires, how long it has left, renewed before it runs out.
 
-```
- stayin  v0.1.0                    7 sessions · 2 kept alive · 2 need attention
-
- ╭ Sessions ──────────────────────────────────────────────────────────────────╮
- │    SESSION             STATUS                    LEFT      ACCOUNT         │
- │ ⟳  acme-dev            ● valid         ███████░  51m       111111111111    │
- │ ⟳  acme-staging        ● valid         ██░░░░░░  8m        222222222222    │
- │    acme-prod-readonly  ○ expired       ░░░░░░░░  —         333333333333    │
- │    acme-prod-admin     ▲ needs-code    ░░░░░░░░  —         333333333333    │
- │    sandbox             ● valid         █████░░░  30m       444444444444    │
- │    data-platform       ▲ needs-login   ░░░░░░░░  —         555555555555    │
- ╰────────────────────────────────────────────────────────────────────────────╯
- ↑↓ move  r refresh  space keep  c copy  o console  n new  / filter  ? help  q quit
-```
+![stayin: renewing a session, keeping it alive, and signing in from the dashboard](docs/demo.gif)
 
 AWS today: IAM Identity Center (SSO) profiles and `role_arn` chains with MFA. The core knows nothing about AWS, so other things that expire — Kubernetes contexts, other clouds, registry tokens — are a provider away.
 
@@ -97,6 +84,19 @@ Press `n`. stayin asks your SSO portal which accounts and roles you actually hav
 
 Only the last three need you. `expired` is the resting state of a session nobody keeps alive.
 
+## How it differs
+
+Other tools get you credentials when you ask. stayin watches the clock for you.
+
+| Tool | What it does best |
+|---|---|
+| [aws-vault](https://github.com/99designs/aws-vault) | Keeps long-lived IAM keys in the OS keychain and runs a command with temporary credentials |
+| [Granted](https://github.com/common-fate/granted) | Switches role in your current shell and opens the console in a browser profile per account |
+| [Leapp](https://github.com/Noovolari/leapp) | A desktop app for cloud sessions |
+| **stayin** | Shows every session and the time it has left in the terminal, renews the ones you keep before they expire, and tells you when one needs a login |
+
+They can be used together: stayin shares the AWS CLI's login cache and writes standard credentials, so anything that reads `~/.aws` keeps working.
+
 ## What it touches
 
 - **Reads** `~/.aws/config` and the AWS CLI's SSO token cache, which it shares, so a login in one counts for the other.
@@ -115,6 +115,8 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 cargo fmt
 ```
+
+The demo at the top is recorded from the built-in sample data with [VHS](https://github.com/charmbracelet/vhs): `cargo build --release && vhs docs/demo.tape`.
 
 Tests run offline. Everything that talks to AWS sits behind one trait, with a scripted stand-in for tests and a sample world for the demo.
 
