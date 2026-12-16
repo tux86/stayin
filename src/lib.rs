@@ -5,6 +5,7 @@
 //! - [`providers`] — one module per source of sessions (AWS first).
 //! - [`cli`] — the commands that run without drawing anything.
 //! - [`tui`] — the dashboard.
+//! - [`net`] — the HTTPS client every network call is made with.
 //! - [`os`] — clipboard, browser and notifications.
 //! - [`app`] — the providers and settings every entry point starts from.
 //! - [`service`] — `stayin service`: `watch` under systemd or launchd.
@@ -17,6 +18,7 @@
 pub mod app;
 pub mod cli;
 pub mod core;
+pub mod net;
 pub mod os;
 pub mod providers;
 pub mod service;

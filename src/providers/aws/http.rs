@@ -27,11 +27,10 @@ impl Default for HttpApi {
 
 impl HttpApi {
     pub fn new() -> Self {
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .user_agent(concat!("stayin/", env!("CARGO_PKG_VERSION")))
-            .build();
+        let agent = crate::net::agent_config()
+            .timeout_global(Some(Duration::from_secs(30)))
+            .build()
+            .new_agent();
         Self { agent }
     }
 
@@ -39,8 +38,8 @@ impl HttpApi {
         let response = self
             .agent
             .post(url)
-            .set("content-type", "application/json")
-            .send_string(&body.to_string());
+            .header("content-type", "application/json")
+            .send(body.to_string());
         parse_json(read(response)?)
     }
 
@@ -48,7 +47,7 @@ impl HttpApi {
         let response = self
             .agent
             .get(url)
-            .set("x-amz-sso_bearer_token", access_token)
+            .header("x-amz-sso_bearer_token", access_token)
             .call();
         parse_json(read(response)?)
     }
@@ -83,8 +82,10 @@ fn host(service: &str, region: &str) -> ApiResult<String> {
 /// message, never a request or a token. For bug reports.
 const DEBUG_VARIABLE: &str = "STAYIN_DEBUG";
 
+type Answer = Result<ureq::http::Response<ureq::Body>, ureq::Error>;
+
 /// A response body, or the AWS error it carries.
-fn read(response: Result<ureq::Response, ureq::Error>) -> ApiResult<String> {
+fn read(response: Answer) -> ApiResult<String> {
     let result = read_response(response);
     if let Err(error) = &result
         && std::env::var_os(DEBUG_VARIABLE).is_some()
@@ -94,32 +95,31 @@ fn read(response: Result<ureq::Response, ureq::Error>) -> ApiResult<String> {
     result
 }
 
-fn read_response(response: Result<ureq::Response, ureq::Error>) -> ApiResult<String> {
-    match response {
-        Ok(response) => response
-            .into_string()
-            .map_err(|e| ApiError::transport(e.to_string())),
-        Err(ureq::Error::Status(status, response)) => {
-            let header = response.header("x-amzn-errortype").map(str::to_string);
-            let body = response.into_string().unwrap_or_default();
-            Err(error_from(status, header.as_deref(), &body))
-        }
-        Err(ureq::Error::Transport(transport)) => {
-            Err(ApiError::transport(transport_message(&transport)))
-        }
+/// The agent hands back 4xx and 5xx answers as responses (`net`), so the
+/// status decides here whether the body is a result or an AWS error.
+fn read_response(response: Answer) -> ApiResult<String> {
+    // Never the error's own text: it can quote the URL. See `net::failure`.
+    let unreachable = |error: &ureq::Error| {
+        ApiError::transport(format!(
+            "could not reach AWS: {}",
+            crate::net::failure(error)
+        ))
+    };
+    let mut response = response.map_err(|error| unreachable(&error))?;
+    let status = response.status().as_u16();
+    if status < 400 {
+        return response
+            .body_mut()
+            .read_to_string()
+            .map_err(|error| unreachable(&error));
     }
-}
-
-/// Why a request never got an answer, without the URL it was for.
-///
-/// ureq's own text includes the full URL, and the console sign-in call
-/// carries the credentials in its query string. This message reaches the
-/// status line and stderr, so it is built from the kind of failure alone.
-fn transport_message(transport: &ureq::Transport) -> String {
-    match transport.message() {
-        Some(detail) => format!("could not reach AWS: {}: {detail}", transport.kind()),
-        None => format!("could not reach AWS: {}", transport.kind()),
-    }
+    let header = response
+        .headers()
+        .get("x-amzn-errortype")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    let body = response.body_mut().read_to_string().unwrap_or_default();
+    Err(error_from(status, header.as_deref(), &body))
 }
 
 fn parse_json(body: String) -> ApiResult<Value> {
@@ -493,12 +493,12 @@ impl Api for HttpApi {
         );
         let mut call = self
             .agent
-            .post(&format!("https://{host}/"))
-            .set("content-type", FORM);
+            .post(format!("https://{host}/"))
+            .header("content-type", FORM);
         for (name, value) in &signed {
-            call = call.set(name, value);
+            call = call.header(*name, value);
         }
-        parse_assume_role(&read(call.send_string(&body))?)
+        parse_assume_role(&read(call.send(body.as_str()))?)
     }
 
     fn signin_token(&self, credentials: &Credentials) -> ApiResult<String> {
@@ -522,7 +522,10 @@ mod tests {
     #[test]
     fn a_failed_request_never_repeats_its_url() {
         // Nothing listens on port 1, so this fails at once without leaving the machine.
-        let response = ureq::get("http://127.0.0.1:1/federation?Session=TOP-SECRET-VALUE").call();
+        let response = HttpApi::new()
+            .agent
+            .get("http://127.0.0.1:1/federation?Session=TOP-SECRET-VALUE")
+            .call();
         let error = read(response).unwrap_err();
         assert!(error.code.is_empty());
         assert!(
