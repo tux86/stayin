@@ -30,6 +30,21 @@ Or build it from source with [Rust](https://rustup.rs):
 cargo install --git https://github.com/tux86/stayin
 ```
 
+### Update
+
+```bash
+stayin update            # install the latest release
+stayin update --check    # only say whether there is one
+```
+
+`update` does what the install script does: it downloads the release for your machine, checks its checksum, checks that the new binary runs, and replaces the old one in a single step. stayin never looks for a new version by itself; this command is the only time it contacts GitHub. A dashboard that is open keeps running the old version until you restart it. If you installed with cargo, update with `cargo install --git https://github.com/tux86/stayin --force`.
+
+The checksum shows a download arrived intact, not who built it. From v0.3.0 on, each archive also carries a signed [build attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations): proof that it was built by this repository's release workflow from the tagged commit. To check one yourself with the [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify stayin-x86_64-unknown-linux-musl.tar.gz --repo tux86/stayin
+```
+
 ## Use
 
 ```bash
@@ -120,7 +135,7 @@ They can be used together: stayin shares the AWS CLI's login cache and writes st
 - **Reads** `~/.aws/config` and the AWS CLI's SSO token cache, which it shares, so a login in one counts for the other.
 - **Writes** short-lived credentials to `~/.aws/credentials`, readable by you only, and a profile to `~/.aws/config` when you add one.
 - **Stores** its own settings in `~/.config/stayin/config.toml`.
-- **Talks to** AWS and nothing else. No telemetry, no update check.
+- **Talks to** AWS and nothing else. No telemetry, no automatic update check: `stayin update` contacts GitHub, and only when you run it.
 
 ## Coming from awssesh
 

@@ -29,6 +29,9 @@ pub enum Command {
     Init {
         shell: String,
     },
+    Update {
+        check: bool,
+    },
     Version,
     Help,
 }
@@ -48,6 +51,7 @@ Usage:
   stayin drop <session>           stop keeping it alive
   stayin watch                    keep sessions alive without the dashboard
   stayin init bash|zsh            print the shell hook that `stayin use` needs
+  stayin update [--check]         install the latest release (--check only looks)
   stayin --version | --help
 
 Examples:
@@ -148,6 +152,13 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "watch" => {
             no_more("watch", rest)?;
             Ok(Command::Watch)
+        }
+        "update" | "upgrade" => {
+            let (flags, positional) = split_flags(rest, &["--check"])?;
+            no_more("update", &positional)?;
+            Ok(Command::Update {
+                check: flags.contains(&"--check"),
+            })
         }
         other => Err(format!("unknown command: {other}")),
     }
@@ -309,6 +320,16 @@ mod tests {
                 .unwrap_err()
                 .contains("drop needs a session name")
         );
+    }
+
+    #[test]
+    fn update_takes_only_check() {
+        assert_eq!(parsed("update"), Ok(Command::Update { check: false }));
+        assert_eq!(
+            parsed("upgrade --check"),
+            Ok(Command::Update { check: true })
+        );
+        assert!(parsed("update v0.1.0").is_err());
     }
 
     #[test]

@@ -36,6 +36,16 @@ fn version_and_help_need_nothing() {
 }
 
 #[test]
+fn update_in_demo_mode_stays_offline_and_finds_nothing_newer() {
+    let output = stayin(&["update"]);
+    assert!(output.status.success());
+    assert_eq!(
+        stdout(&output).trim(),
+        format!("stayin {} is the latest version", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
 fn an_unknown_command_explains_itself_on_stderr() {
     let output = stayin(&["frobnicate"]);
     assert_eq!(output.status.code(), Some(2));

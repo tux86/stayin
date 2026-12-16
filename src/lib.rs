@@ -7,6 +7,7 @@
 //! - [`tui`] — the dashboard.
 //! - [`os`] — clipboard, browser and notifications.
 //! - [`app`] — the providers and settings every entry point starts from.
+//! - [`update`] — `stayin update`, the only code that contacts GitHub.
 //!
 //! Dependencies point one way: `core` knows no provider, and a provider never
 //! depends on the command line or the dashboard, so each part can be tested,
@@ -18,3 +19,4 @@ pub mod core;
 pub mod os;
 pub mod providers;
 pub mod tui;
+pub mod update;

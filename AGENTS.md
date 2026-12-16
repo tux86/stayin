@@ -28,6 +28,7 @@ src/
 ├── lib.rs
 ├── app.rs             # providers + settings every entry point starts from; demo mode
 ├── os.rs              # clipboard, browser, desktop notifications (best effort)
+├── update.rs          # `stayin update`: the Releases trait, GitHub, the binary swap
 ├── core/              # knows no provider
 │   ├── session.rs     # Session, Status, Login, Fact
 │   ├── provider.rs    # the Provider and AddFlow traits, Material, Acquired
@@ -59,7 +60,7 @@ tests/cli.rs           # the binary end to end, in demo mode
 - **The dashboard is a state machine.** `Model::update(msg)` returns effects and does no I/O; `view::draw` only reads the model; `runtime` owns the terminal and runs effects on worker threads. Behaviour is tested by feeding messages to the model, rendering by drawing to a `TestBackend`.
 - **stdout is for machines.** `stayin env` and `stayin use` output is evaluated by shells, and `env --json` is read by `credential_process`. Prompts, device codes and errors go to stderr. With no terminal on stdin, never prompt: fail and say to run `stayin login <session>`.
 - **Files under `~/.aws` are hand-maintained by their owner.** Edits go through `ini::upsert`, which leaves every unrelated line untouched, and `ini::write_private` (atomic, mode 0600).
-- **Trust is the product.** No network call except to providers. No telemetry, no update check. Keep dependencies few; no AWS SDK, no async runtime.
+- **Trust is the product.** No network call except to providers, and to GitHub when the user runs `stayin update` (`update.rs`, nowhere else). No telemetry, no automatic update check. Keep dependencies few; no AWS SDK, no async runtime.
 - **No `unsafe`** (forbidden in Cargo.toml).
 - KISS and DRY: one function per job, shared by the CLI and the dashboard (see `core/keeper.rs`). Do not add an abstraction for a second case that does not exist yet.
 
