@@ -7,6 +7,7 @@
 //! - [`tui`] — the dashboard.
 //! - [`os`] — clipboard, browser and notifications.
 //! - [`app`] — the providers and settings every entry point starts from.
+//! - [`service`] — `stayin service`: `watch` under systemd or launchd.
 //! - [`update`] — `stayin update`, the only code that contacts GitHub.
 //!
 //! Dependencies point one way: `core` knows no provider, and a provider never
@@ -18,5 +19,6 @@ pub mod cli;
 pub mod core;
 pub mod os;
 pub mod providers;
+pub mod service;
 pub mod tui;
 pub mod update;

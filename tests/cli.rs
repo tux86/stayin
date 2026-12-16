@@ -46,6 +46,16 @@ fn update_in_demo_mode_stays_offline_and_finds_nothing_newer() {
 }
 
 #[test]
+fn the_service_is_never_touched_in_demo_mode() {
+    for action in ["install", "status", "uninstall"] {
+        let output = stayin(&["service", action]);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(stdout(&output).is_empty());
+        assert!(stderr(&output).contains("not available in demo mode"));
+    }
+}
+
+#[test]
 fn an_unknown_command_explains_itself_on_stderr() {
     let output = stayin(&["frobnicate"]);
     assert_eq!(output.status.code(), Some(2));

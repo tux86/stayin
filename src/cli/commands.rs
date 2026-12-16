@@ -391,15 +391,24 @@ pub fn watch_report(
     lines
 }
 
-pub fn watch(app: &App, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+/// With `wait`, an empty keep list is not an error: a service started at
+/// login has to stay up until `stayin keep` gives it something to do.
+pub fn watch(app: &App, wait: bool, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     let kept = app.store.load().keep;
-    if kept.is_empty() {
+    if kept.is_empty() && !wait {
         return fail(
             err,
             "nothing to keep alive yet — run `stayin keep <session>` first",
         );
     }
-    let _ = writeln!(out, "keeping {} alive — Ctrl-C to stop", kept.join(", "));
+    let _ = if kept.is_empty() {
+        writeln!(
+            out,
+            "nothing to keep alive yet — waiting for `stayin keep <session>`"
+        )
+    } else {
+        writeln!(out, "keeping {} alive — Ctrl-C to stop", kept.join(", "))
+    };
 
     let mut reported = HashMap::new();
     loop {

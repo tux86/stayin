@@ -55,14 +55,26 @@ stayin run prod -- terraform plan
 stayin use prod                 # this shell now uses prod
 eval "$(stayin env prod)"
 stayin keep prod                # keep it alive automatically
-stayin watch                    # keep sessions alive without the dashboard
+stayin service install          # keep sessions alive in the background, from login on
 ```
 
 stayin reads the profiles you already have in `~/.aws/config`. There is nothing to set up.
 
 ### Keep sessions alive
 
-Press `space` on a session, or run `stayin keep <session>`. While the dashboard or `stayin watch` is running, kept sessions are renewed a few minutes before they expire, and you get a desktop notification when one needs you to sign in.
+Press `space` on a session, or run `stayin keep <session>`. Kept sessions are renewed a few minutes before they expire, and you get a desktop notification when one needs you to sign in.
+
+Something has to be running to do that. An open dashboard does it, and so does `stayin watch` in a terminal you leave open. To have it done all the time, with no terminal:
+
+```bash
+stayin service install      # start now, and at every login
+stayin service status       # is it running, and is a session waiting for you
+stayin service uninstall
+```
+
+The service is `stayin watch` handed to the service manager your system already has: systemd's user instance on Linux, launchd on macOS. It has no window. The dashboard works beside it, and a session you keep or drop there is picked up within thirty seconds. `stayin update` restarts it on the new version.
+
+A login that has run out needs you and a browser, which a background service cannot do: it sends the notification and waits for `stayin login <session>`. On a machine with no desktop there is nowhere to show a notification, so look at `stayin service status`.
 
 ### Run a command with a session
 

@@ -1,9 +1,11 @@
 use std::io::{IsTerminal, stderr, stdout};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use stayin::app::{self, App};
-use stayin::cli::args::{self, Command};
+use stayin::cli::args::{self, Command, ServiceAction};
 use stayin::cli::commands;
+use stayin::service::{self, Manager, Service, State};
 use stayin::update;
 
 fn main() -> ExitCode {
@@ -41,7 +43,7 @@ fn self_update(check: bool) -> i32 {
     } else {
         Box::new(update::GitHub::new())
     };
-    update::run(
+    let outcome = update::run(
         releases.as_ref(),
         env!("CARGO_PKG_VERSION"),
         update::target(),
@@ -49,7 +51,81 @@ fn self_update(check: bool) -> i32 {
         check,
         &mut stdout(),
         &mut stderr(),
-    )
+    );
+    // A background service would go on running the binary it started with.
+    if outcome == update::Outcome::Updated
+        && let Some(service) = this_service(&service::RealSystem)
+        && service.installed()
+    {
+        match service.restart() {
+            Ok(()) => println!("Restarted the background service on the new version"),
+            Err(error) => eprintln!(
+                "stayin update: the background service still runs the old version ({error}). Restart it with: stayin service install"
+            ),
+        }
+    }
+    outcome.code()
+}
+
+/// The service for this user on this system, or `None` where stayin knows no
+/// service manager. The environment is read here, at the entry point.
+fn this_service(system: &dyn service::System) -> Option<Service<'_>> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"));
+    Some(Service {
+        manager: Manager::current()?,
+        home,
+        config,
+        system,
+    })
+}
+
+fn service_command(app: &App, action: ServiceAction) -> i32 {
+    // The demo touches nothing real, and a service is as real as it gets.
+    if app::demo_mode() {
+        eprintln!("stayin service: not available in demo mode");
+        return 1;
+    }
+    let system = service::RealSystem;
+    let Some(service) = this_service(&system) else {
+        eprintln!(
+            "stayin service: needs systemd (Linux) or launchd (macOS). Elsewhere, run `stayin watch` in a terminal you keep open."
+        );
+        return 1;
+    };
+    let result = match action {
+        ServiceAction::Install => std::env::current_exe()
+            .and_then(|exe| exe.canonicalize())
+            .map_err(|error| format!("cannot tell where stayin is installed: {error}"))
+            .and_then(|exe| service.install(&exe)),
+        ServiceAction::Uninstall => service.uninstall(),
+        ServiceAction::Status => {
+            let settings = app.store.load();
+            let waiting: Vec<String> = app
+                .keeper
+                .snapshot(&settings, chrono::Utc::now())
+                .iter()
+                .filter(|session| session.kept && session.status.needs_attention())
+                .map(|session| format!("{} ({})", session.id.name, session.status.label()))
+                .collect();
+            let (state, message) = service.status(&settings.keep, &waiting);
+            println!("{message}");
+            return i32::from(state != State::Running);
+        }
+    };
+    match result {
+        Ok(message) => {
+            println!("{message}");
+            0
+        }
+        Err(error) => {
+            eprintln!("stayin service: {error}");
+            1
+        }
+    }
 }
 
 /// Everything that needs the providers and the settings.
@@ -80,6 +156,7 @@ fn run(command: Command) -> i32 {
             let captured = !out.is_terminal();
             commands::use_session(&app, &session, captured, &mut out, &mut err)
         }
-        Command::Watch => commands::watch(&app, &mut out, &mut err),
+        Command::Watch { wait } => commands::watch(&app, wait, &mut out, &mut err),
+        Command::Service { action } => service_command(&app, action),
     }
 }

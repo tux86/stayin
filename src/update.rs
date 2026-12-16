@@ -124,8 +124,23 @@ fn version(tag: &str) -> Option<(u64, u64, u64)> {
     parts.next().is_none().then_some(version)
 }
 
+/// How an update ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Failed,
+    /// Already the latest, or only checked.
+    Unchanged,
+    Updated,
+}
+
+impl Outcome {
+    pub fn code(self) -> i32 {
+        i32::from(self == Outcome::Failed)
+    }
+}
+
 /// Update the binary at `exe`, which runs version `current`. With `check`,
-/// only say whether there is something newer. Returns the exit code.
+/// only say whether there is something newer.
 pub fn run(
     releases: &dyn Releases,
     current: &str,
@@ -134,15 +149,15 @@ pub fn run(
     check: bool,
     out: &mut dyn Write,
     err: &mut dyn Write,
-) -> i32 {
+) -> Outcome {
     match update(releases, current, target, exe, check, err) {
-        Ok(message) => {
+        Ok((outcome, message)) => {
             let _ = writeln!(out, "{message}");
-            0
+            outcome
         }
         Err(message) => {
             let _ = writeln!(err, "stayin update: {message}");
-            1
+            Outcome::Failed
         }
     }
 }
@@ -154,18 +169,22 @@ fn update(
     exe: &Path,
     check: bool,
     err: &mut dyn Write,
-) -> Result<String, String> {
+) -> Result<(Outcome, String), String> {
     let tag = releases.latest()?;
     let (Some(latest), Some(running)) = (version(&tag), version(current)) else {
         return Err(format!("cannot compare release '{tag}' with {current}"));
     };
     let latest_name = tag.strip_prefix('v').unwrap_or(&tag);
     if latest <= running {
-        return Ok(format!("stayin {current} is the latest version"));
+        return Ok((
+            Outcome::Unchanged,
+            format!("stayin {current} is the latest version"),
+        ));
     }
     if check {
-        return Ok(format!(
-            "stayin {latest_name} is available (this is {current}). Run: stayin update"
+        return Ok((
+            Outcome::Unchanged,
+            format!("stayin {latest_name} is available (this is {current}). Run: stayin update"),
         ));
     }
 
@@ -240,9 +259,12 @@ fn update(
     }
 
     fs::rename(&new, exe).map_err(|error| format!("cannot replace {}: {error}", exe.display()))?;
-    Ok(format!(
-        "Updated stayin {current} → {latest_name} ({})",
-        exe.display()
+    Ok((
+        Outcome::Updated,
+        format!(
+            "Updated stayin {current} → {latest_name} ({})",
+            exe.display()
+        ),
     ))
 }
 
@@ -333,7 +355,8 @@ mod tests {
             check,
             &mut out,
             &mut err,
-        );
+        )
+        .code();
         (
             code,
             String::from_utf8(out).unwrap(),
@@ -457,7 +480,8 @@ mod tests {
             false,
             &mut out,
             &mut err,
-        );
+        )
+        .code();
         assert_eq!(code, 1);
         assert!(
             String::from_utf8(err)
@@ -489,7 +513,7 @@ mod tests {
             &mut out,
             &mut err,
         );
-        assert_eq!(code, 0);
+        assert_eq!(code, Outcome::Unchanged);
         assert!(
             String::from_utf8(out)
                 .unwrap()

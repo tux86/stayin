@@ -28,6 +28,7 @@ src/
 ├── lib.rs
 ├── app.rs             # providers + settings every entry point starts from; demo mode
 ├── os.rs              # clipboard, browser, desktop notifications (best effort)
+├── service.rs         # `stayin service`: `watch` under systemd or launchd, behind the System trait
 ├── update.rs          # `stayin update`: the Releases trait, GitHub, the binary swap
 ├── core/              # knows no provider
 │   ├── session.rs     # Session, Status, Login, Fact
@@ -74,7 +75,9 @@ Verified on a real Identity Center portal (2026-12-15): the device login, one lo
 
 Verified on the same portal (2026-12-16): a silent refresh-token renewal the day after the login (with no terminal attached, one renewal rewrote the cache of all five sibling `[sso-session]` blocks), the account and role listings of the add flow (browsed, nothing saved), `stayin use` through the zsh hook, and the console sign-in token request being accepted.
 
-Still exercised only against scripted answers: saving a session at the end of the add flow, a successful AssumeRole (with and without MFA), and the console URL actually signing a browser in. CI builds and tests on Linux and macOS x86_64; the arm64 binaries are cross-built and not run.
+Verified on a real machine (2026-12-16): `stayin update` replacing a 0.2.0 binary from the published release, the release archives' attestation, and `stayin service` installing, restarting and removing a systemd user unit on Linux.
+
+Still exercised only against scripted answers: the launchd half of `stayin service` (written from the documentation, never run on a Mac), saving a session at the end of the add flow, a successful AssumeRole (with and without MFA), and the console URL actually signing a browser in. CI builds and tests on Linux and macOS x86_64; the arm64 binaries are cross-built and not run.
 
 ## Publishing
 

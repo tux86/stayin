@@ -889,7 +889,7 @@ fn draw_help(frame: &mut Frame, area: Rect) {
         .collect();
     lines.push(Line::default());
     lines.push(Line::from(Span::styled(
-        "Without the dashboard: stayin watch keeps sessions alive in the background of a terminal.",
+        "Without the dashboard: stayin service install keeps sessions alive in the background.",
         dim(),
     )));
     frame.render_widget(

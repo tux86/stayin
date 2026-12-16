@@ -22,7 +22,13 @@ pub enum Command {
         session: String,
         keep: bool,
     },
-    Watch,
+    Watch {
+        /// Stay up with nothing kept yet: what a service needs.
+        wait: bool,
+    },
+    Service {
+        action: ServiceAction,
+    },
     Use {
         session: String,
     },
@@ -34,6 +40,13 @@ pub enum Command {
     },
     Version,
     Help,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceAction {
+    Install,
+    Status,
+    Uninstall,
 }
 
 pub const HELP: &str = "\
@@ -50,6 +63,9 @@ Usage:
   stayin keep <session>           keep a session alive automatically
   stayin drop <session>           stop keeping it alive
   stayin watch                    keep sessions alive without the dashboard
+  stayin service install          run `watch` in the background, from login on
+  stayin service status           is it running, and what is waiting for you
+  stayin service uninstall        stop it and remove it
   stayin init bash|zsh            print the shell hook that `stayin use` needs
   stayin update [--check]         install the latest release (--check only looks)
   stayin --version | --help
@@ -150,8 +166,25 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             _ => Err(format!("init needs a shell: {}", SHELLS.join(" or "))),
         },
         "watch" => {
-            no_more("watch", rest)?;
-            Ok(Command::Watch)
+            let (flags, positional) = split_flags(rest, &["--wait"])?;
+            no_more("watch", &positional)?;
+            Ok(Command::Watch {
+                wait: flags.contains(&"--wait"),
+            })
+        }
+        "service" => {
+            let action = match rest {
+                [action] => match action.as_str() {
+                    "install" => Some(ServiceAction::Install),
+                    "status" => Some(ServiceAction::Status),
+                    "uninstall" => Some(ServiceAction::Uninstall),
+                    _ => None,
+                },
+                _ => None,
+            };
+            action
+                .map(|action| Command::Service { action })
+                .ok_or_else(|| "service needs one of: install, status, uninstall".to_string())
         }
         "update" | "upgrade" => {
             let (flags, positional) = split_flags(rest, &["--check"])?;
@@ -320,6 +353,37 @@ mod tests {
                 .unwrap_err()
                 .contains("drop needs a session name")
         );
+    }
+
+    #[test]
+    fn watch_may_wait_and_service_takes_one_action() {
+        assert_eq!(parsed("watch"), Ok(Command::Watch { wait: false }));
+        assert_eq!(parsed("watch --wait"), Ok(Command::Watch { wait: true }));
+        assert_eq!(
+            parsed("service install"),
+            Ok(Command::Service {
+                action: ServiceAction::Install
+            })
+        );
+        assert_eq!(
+            parsed("service status"),
+            Ok(Command::Service {
+                action: ServiceAction::Status
+            })
+        );
+        assert_eq!(
+            parsed("service uninstall"),
+            Ok(Command::Service {
+                action: ServiceAction::Uninstall
+            })
+        );
+        for wrong in ["service", "service start", "service install now"] {
+            assert!(
+                parsed(wrong)
+                    .unwrap_err()
+                    .contains("install, status, uninstall")
+            );
+        }
     }
 
     #[test]
