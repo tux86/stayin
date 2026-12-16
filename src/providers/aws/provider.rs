@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
 
 use super::add::AddProfile;
@@ -149,7 +149,7 @@ fn exported<'a>(material: &'a Material, name: &str) -> Option<&'a str> {
         .map(|(_, value)| value.as_str())
 }
 
-fn state(paths: &AwsPaths, profile: &Profile, all: &[Profile], now: DateTime<Utc>) -> Session {
+fn state(paths: &AwsPaths, profile: &Profile, all: &[Profile], now: Timestamp) -> Session {
     let root = root_sso(profile, all);
     let token =
         root.and_then(|sso_profile| sso::find_cached_token(paths, &sso_profile.portal(), now));
@@ -163,7 +163,7 @@ fn state(paths: &AwsPaths, profile: &Profile, all: &[Profile], now: DateTime<Utc
     let credentials = credfile::read(paths, profile.name());
     let fresh = credentials
         .as_ref()
-        .is_some_and(|c| c.fresh_for(Duration::zero(), now));
+        .is_some_and(|c| c.fresh_for(SignedDuration::ZERO, now));
     let gated = matches!(profile, Profile::Assume(assume) if assume.mfa_serial.is_some());
     let status = if login == Login::Required {
         Status::NeedsLogin
@@ -235,7 +235,7 @@ impl Provider for AwsProvider {
         ID
     }
 
-    fn sessions(&self, now: DateTime<Utc>) -> Vec<Session> {
+    fn sessions(&self, now: Timestamp) -> Vec<Session> {
         let profiles = discover_profiles(&self.paths);
         profiles
             .iter()
@@ -243,7 +243,7 @@ impl Provider for AwsProvider {
             .collect()
     }
 
-    fn acquire(&self, name: &str, mode: Mode, codes: &Codes, now: DateTime<Utc>) -> Acquired {
+    fn acquire(&self, name: &str, mode: Mode, codes: &Codes, now: Timestamp) -> Acquired {
         let profiles = discover_profiles(&self.paths);
         let Some(profile) = profiles.iter().find(|p| p.name() == name) else {
             return Acquired::Failed(format!("{name} is no longer in the AWS config"));
@@ -269,7 +269,7 @@ impl Provider for AwsProvider {
     fn begin_login(
         &self,
         request: &LoginRequest,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(LoginPrompt, LoginCompletion), String> {
         let portal = portal_of(&self.paths, request)?;
         let login = sso::start_device_login(self.api.as_ref(), &portal, now)
@@ -406,7 +406,7 @@ role_arn = arn:aws:iam::444444444444:role/Deploy
 source_profile = ci
 ";
 
-    fn now() -> DateTime<Utc> {
+    fn now() -> Timestamp {
         parse_iso("2026-06-11T12:00:00Z").unwrap()
     }
 
@@ -436,7 +436,7 @@ source_profile = ci
         });
         let token = sso::Token {
             access_token: "access".into(),
-            expires_at: now() + Duration::hours(hours),
+            expires_at: now() + SignedDuration::from_hours(hours),
             renewal,
         };
         sso::save_token(&provider.paths, &portal(), &token);
@@ -473,7 +473,10 @@ source_profile = ci
         log_in(&provider, 8, false);
         assert_eq!(
             status_of(&provider, "dev"),
-            (Status::Expired, Login::Until(now() + Duration::hours(8)))
+            (
+                Status::Expired,
+                Login::Until(now() + SignedDuration::from_hours(8))
+            )
         );
         assert_eq!(status_of(&provider, "prod").0, Status::Expired);
         assert_eq!(status_of(&provider, "locked").0, Status::NeedsCode);

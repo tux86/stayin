@@ -15,9 +15,9 @@ include = ["src/**", "tests/**", "Cargo.toml", "Cargo.lock", "README.md", "LICEN
 
 [dependencies]
 base64 = "0.23.1"
-chrono = "0.4.46"
 hex = "0.4.3"
 hmac = "0.13.0"
+jiff = "1.1.1"
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use serde_json::{Value, json};
 
 use super::api::*;
@@ -230,7 +230,7 @@ pub fn parse_registration(json: &Value) -> ApiResult<ClientRegistration> {
         expires_at: json
             .get("clientSecretExpiresAt")
             .and_then(Value::as_i64)
-            .and_then(|s| Utc.timestamp_opt(s, 0).single()),
+            .and_then(|s| Timestamp::from_second(s).ok()),
     })
 }
 
@@ -277,7 +277,7 @@ pub fn parse_role_credentials(json: &Value) -> ApiResult<Credentials> {
         expires_at: role
             .get("expiration")
             .and_then(Value::as_i64)
-            .and_then(|ms| Utc.timestamp_millis_opt(ms).single()),
+            .and_then(|ms| Timestamp::from_millisecond(ms).ok()),
     })
 }
 
@@ -511,8 +511,8 @@ impl Api for HttpApi {
     }
 }
 
-fn now() -> DateTime<Utc> {
-    Utc::now()
+fn now() -> Timestamp {
+    Timestamp::now()
 }
 
 #[cfg(test)]

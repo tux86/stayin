@@ -106,7 +106,7 @@ fn service_command(app: &App, action: ServiceAction) -> i32 {
             let settings = app.store.load();
             let waiting: Vec<String> = app
                 .keeper
-                .snapshot(&settings, chrono::Utc::now())
+                .snapshot(&settings, jiff::Timestamp::now())
                 .iter()
                 .filter(|session| session.kept && session.status.needs_attention())
                 .map(|session| format!("{} ({})", session.id.name, session.status.label()))

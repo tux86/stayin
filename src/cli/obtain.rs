@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::io::{BufRead, IsTerminal, Write};
 use std::sync::Arc;
 
-use chrono::Utc;
+use jiff::Timestamp;
 
 use crate::core::provider::{Acquired, CodeRequest, Codes, LoginRequest, Material, Provider};
 use crate::os;
@@ -86,7 +86,7 @@ impl Prompts for TerminalPrompts {
     }
 
     fn login(&mut self, request: &LoginRequest) -> bool {
-        let (prompt, complete) = match self.provider.begin_login(request, Utc::now()) {
+        let (prompt, complete) = match self.provider.begin_login(request, Timestamp::now()) {
             Ok(started) => started,
             Err(error) => {
                 eprintln!("✗ {}: {error}", request.label);

@@ -1,6 +1,6 @@
 //! The credential shape every AWS source produces, and why a fetch failed.
 
-use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use jiff::{SignedDuration, Timestamp};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Credentials {
@@ -9,26 +9,24 @@ pub struct Credentials {
     /// Absent for a long-lived IAM key pair, which a chained role may be signed with.
     pub session_token: Option<String>,
     /// When these stop working. `None` means unknown, which is never trusted.
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
 }
 
 impl Credentials {
     /// Usable for at least `lead` longer. An unknown expiry is not fresh:
     /// handing out credentials that may already be dead is worse than a fetch.
-    pub fn fresh_for(&self, lead: Duration, now: DateTime<Utc>) -> bool {
+    pub fn fresh_for(&self, lead: SignedDuration, now: Timestamp) -> bool {
         self.expires_at.is_some_and(|at| at - now > lead)
     }
 }
 
 /// ISO 8601 with milliseconds and `Z`, the form other tools write and read.
-pub fn iso(at: DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(SecondsFormat::Millis, true)
+pub fn iso(at: Timestamp) -> String {
+    format!("{at:.3}")
 }
 
-pub fn parse_iso(text: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(text.trim())
-        .ok()
-        .map(|at| at.with_timezone(&Utc))
+pub fn parse_iso(text: &str) -> Option<Timestamp> {
+    text.trim().parse().ok()
 }
 
 /// Why a credential fetch failed. Only `ExpiredToken` is something a browser
@@ -57,7 +55,7 @@ impl Failure {
 mod tests {
     use super::*;
 
-    fn creds(expires_at: Option<DateTime<Utc>>) -> Credentials {
+    fn creds(expires_at: Option<Timestamp>) -> Credentials {
         Credentials {
             access_key_id: "A".into(),
             secret_access_key: "s".into(),
@@ -69,11 +67,13 @@ mod tests {
     #[test]
     fn freshness_needs_a_known_expiry_beyond_the_lead() {
         let now = parse_iso("2026-06-11T12:00:00Z").unwrap();
-        let minute = Duration::minutes(1);
+        let minute = SignedDuration::from_mins(1);
         assert!(!creds(None).fresh_for(minute, now));
-        assert!(creds(Some(now + Duration::minutes(5))).fresh_for(minute, now));
-        assert!(!creds(Some(now + Duration::seconds(60))).fresh_for(minute, now));
-        assert!(!creds(Some(now - Duration::seconds(1))).fresh_for(Duration::zero(), now));
+        assert!(creds(Some(now + SignedDuration::from_mins(5))).fresh_for(minute, now));
+        assert!(!creds(Some(now + SignedDuration::from_secs(60))).fresh_for(minute, now));
+        assert!(
+            !creds(Some(now - SignedDuration::from_secs(1))).fresh_for(SignedDuration::ZERO, now)
+        );
     }
 
     #[test]

@@ -4,7 +4,7 @@
 //! logic around them — caching, chaining, classifying failures — runs in tests
 //! against a fake with no network at all.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 use super::creds::Credentials;
 
@@ -48,7 +48,7 @@ pub type ApiResult<T> = Result<T, ApiError>;
 pub struct ClientRegistration {
     pub client_id: String,
     pub client_secret: String,
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

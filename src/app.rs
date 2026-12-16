@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use chrono::Utc;
+use jiff::Timestamp;
 
 use crate::core::keeper::Keeper;
 use crate::core::provider::Provider;
@@ -43,7 +43,8 @@ impl App {
         // readable by its owner only. A predictable path under a shared temp
         // directory could be planted by someone else before stayin writes to it.
         let demo_dir = tempfile::Builder::new().prefix("stayin-demo-").tempdir()?;
-        let provider = providers::aws::demo::provider(&demo_dir.path().join("aws"), Utc::now())?;
+        let provider =
+            providers::aws::demo::provider(&demo_dir.path().join("aws"), Timestamp::now())?;
         let store = SettingsStore::new(demo_dir.path().join("config.toml"), None);
         store.save(&Settings {
             keep: providers::aws::demo::KEPT.map(String::from).to_vec(),

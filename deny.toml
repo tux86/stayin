@@ -1,9 +1,4 @@
 # What `cargo deny check advisories` (the Audit workflow) accepts.
 # Only advisories are checked: stayin has few dependencies and one licence.
 [advisories]
-ignore = [
-  # chrono is declared unmaintained, with no vulnerability reported. Dates
-  # run through the whole code base, so moving to `jiff` or `time` is a
-  # change of its own. Remove this line when that is done.
-  { id = "RUSTSEC-2026-0543", reason = "unmaintained notice, not a vulnerability; migration is planned separately" },
-]
+ignore = []

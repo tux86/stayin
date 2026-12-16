@@ -10,7 +10,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 
 use super::api::Api;
 use super::creds::{Credentials, Failure};
@@ -52,8 +52,8 @@ pub struct Resolver<'a> {
     /// next hop is rejected with an error that reads like a permissions problem.
     pub mfa_codes: &'a HashMap<String, String>,
     /// How much life credentials must have left to count as usable.
-    pub lead: Duration,
-    pub now: DateTime<Utc>,
+    pub lead: SignedDuration,
+    pub now: Timestamp,
     /// Profiles being resolved, so a `source_profile` loop cannot recurse forever.
     visiting: RefCell<HashSet<String>>,
 }
@@ -64,14 +64,14 @@ impl<'a> Resolver<'a> {
         api: &'a dyn Api,
         profiles: &'a [Profile],
         mfa_codes: &'a HashMap<String, String>,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Self {
         Self {
             paths,
             api,
             profiles,
             mfa_codes,
-            lead: Duration::minutes(1),
+            lead: SignedDuration::from_mins(1),
             now,
             visiting: RefCell::default(),
         }
@@ -231,7 +231,7 @@ source_profile = loop-a
         codes: HashMap<String, String>,
     }
 
-    fn now() -> DateTime<Utc> {
+    fn now() -> Timestamp {
         parse_iso("2026-06-11T12:00:00Z").unwrap()
     }
 
@@ -257,7 +257,7 @@ source_profile = loop-a
             };
             let token = sso::Token {
                 access_token: "access".into(),
-                expires_at: now() + Duration::hours(8),
+                expires_at: now() + SignedDuration::from_hours(8),
                 renewal: None,
             };
             sso::save_token(&self.paths, &portal, &token);

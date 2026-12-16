@@ -6,7 +6,7 @@ use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, Local, Utc};
+use jiff::Timestamp;
 use serde_json::json;
 
 use super::obtain::{Prompts, TerminalPrompts, obtain};
@@ -37,7 +37,7 @@ fn several_providers(sessions: &[Session]) -> bool {
         .any(|s| s.id.provider != sessions[0].id.provider)
 }
 
-pub fn format_list(sessions: &[Session], now: DateTime<Utc>) -> String {
+pub fn format_list(sessions: &[Session], now: Timestamp) -> String {
     if sessions.is_empty() {
         return "no sessions found — stayin reads the profiles in ~/.aws/config".to_string();
     }
@@ -83,7 +83,8 @@ pub fn list_json(sessions: &[Session]) -> String {
                 "name": s.id.name,
                 "kind": s.kind,
                 "status": s.status.label(),
-                "expires_at": s.expires_at.map(|at| at.to_rfc3339()),
+                // The offset is spelled out, as it always was: scripts read this.
+                "expires_at": s.expires_at.map(|at| at.strftime("%Y-%m-%dT%H:%M:%S%.f+00:00").to_string()),
                 "kept": s.kept,
                 "scope": s.scope,
             })
@@ -93,7 +94,7 @@ pub fn list_json(sessions: &[Session]) -> String {
 }
 
 pub fn list(app: &App, as_json: bool, out: &mut dyn Write) -> i32 {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let sessions = app.keeper.snapshot(&app.store.load(), now);
     let text = if as_json {
         list_json(&sessions)
@@ -122,7 +123,7 @@ pub fn command_env(
 
 /// The session a name stands for and the provider that owns it.
 fn locate(app: &App, name: &str) -> Result<(SessionId, Arc<dyn Provider>), String> {
-    let sessions = app.keeper.snapshot(&Settings::default(), Utc::now());
+    let sessions = app.keeper.snapshot(&Settings::default(), Timestamp::now());
     let id = resolve(&sessions, name)?.id.clone();
     let provider = app
         .keeper
@@ -151,7 +152,7 @@ fn obtain_with(
 ) -> Result<Material, String> {
     obtain(
         &id.name,
-        &mut |codes| app.keeper.acquire(id, mode, codes, Utc::now()),
+        &mut |codes| app.keeper.acquire(id, mode, codes, Timestamp::now()),
         prompts,
     )
 }
@@ -228,7 +229,7 @@ pub fn use_session(
     };
     let left = material
         .expires_at
-        .map(|at| format!(", {} left", time_left(Some(at), Utc::now())))
+        .map(|at| format!(", {} left", time_left(Some(at), Timestamp::now())))
         .unwrap_or_default();
     let _ = writeln!(err, "Now using {name}{left}");
     let _ = writeln!(out, "{}", selection.shell_block());
@@ -299,7 +300,7 @@ pub fn login(app: &App, name: Option<&str>, out: &mut dyn Write, err: &mut dyn W
                 let _ = writeln!(
                     out,
                     "✓ {target} · valid for {}",
-                    time_left(material.expires_at, Utc::now())
+                    time_left(material.expires_at, Timestamp::now())
                 );
             }
             Err(error) => {
@@ -355,7 +356,7 @@ fn save_keep(
 /// error is printed once, not every thirty seconds.
 pub fn watch_report(
     pass: &Pass,
-    now: DateTime<Utc>,
+    now: Timestamp,
     reported: &mut HashMap<SessionId, String>,
 ) -> Vec<String> {
     let mut lines = Vec::new();
@@ -415,7 +416,7 @@ pub fn watch(app: &App, wait: bool, out: &mut dyn Write, err: &mut dyn Write) ->
         // Settings are read on every pass, so `stayin keep` in another
         // terminal takes effect without restarting this one.
         let settings = app.store.load();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let pass = app.keeper.tick(&settings, now);
         if settings.notifications {
             for label in &pass.logins_due {
@@ -423,7 +424,11 @@ pub fn watch(app: &App, wait: bool, out: &mut dyn Write, err: &mut dyn Write) ->
             }
         }
         for line in watch_report(&pass, now, &mut reported) {
-            let _ = writeln!(out, "{} {line}", Local::now().format("%H:%M:%S"));
+            let _ = writeln!(
+                out,
+                "{} {line}",
+                jiff::ZonedDateTime::now().strftime("%H:%M:%S")
+            );
         }
         let _ = out.flush();
         std::thread::sleep(WATCH_INTERVAL);
@@ -443,12 +448,10 @@ mod tests {
     use crate::providers::aws::AwsProvider;
     use crate::providers::aws::paths::AwsPaths;
     use crate::providers::aws::testing::FakeApi;
-    use chrono::Duration as ChronoDuration;
+    use jiff::SignedDuration;
 
-    fn now() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-06-11T12:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc)
+    fn now() -> Timestamp {
+        "2026-06-11T12:00:00Z".parse().unwrap()
     }
 
     fn session(
@@ -462,7 +465,7 @@ mod tests {
             id: SessionId::new(provider, name),
             kind: "sso",
             status,
-            expires_at: minutes.map(|m| now() + ChronoDuration::minutes(m)),
+            expires_at: minutes.map(|m| now() + SignedDuration::from_mins(m)),
             login: Login::NotNeeded,
             scope: Some("111111111111".into()),
             facts: Vec::new(),

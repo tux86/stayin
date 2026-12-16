@@ -7,14 +7,14 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 
 use super::provider::{Acquired, Codes, Mode, Provider};
 use super::session::{Session, SessionId, Status};
 use super::settings::Settings;
 
 /// Whether credentials are due for renewal. An unknown expiry is always due.
-pub fn is_due(expires_at: Option<DateTime<Utc>>, now: DateTime<Utc>, lead: Duration) -> bool {
+pub fn is_due(expires_at: Option<Timestamp>, now: Timestamp, lead: SignedDuration) -> bool {
     expires_at.is_none_or(|at| at - now <= lead)
 }
 
@@ -53,7 +53,7 @@ impl Keeper {
     }
 
     /// Every session as it stands on disk. No network.
-    pub fn snapshot(&self, settings: &Settings, now: DateTime<Utc>) -> Vec<Session> {
+    pub fn snapshot(&self, settings: &Settings, now: Timestamp) -> Vec<Session> {
         let mut sessions: Vec<Session> = self
             .providers
             .iter()
@@ -70,8 +70,8 @@ impl Keeper {
     /// Only kept sessions are touched, and only when actually due. One waiting
     /// on a login or a code cannot be renewed silently, so it is left alone
     /// until the user acts on it.
-    pub fn tick(&self, settings: &Settings, now: DateTime<Utc>) -> Pass {
-        let lead = Duration::minutes(i64::from(settings.lead_minutes));
+    pub fn tick(&self, settings: &Settings, now: Timestamp) -> Pass {
+        let lead = SignedDuration::from_mins(i64::from(settings.lead_minutes));
         let mut pass = Pass::default();
         let mut failures: Vec<(SessionId, String)> = Vec::new();
 
@@ -118,13 +118,7 @@ impl Keeper {
     }
 
     /// Credentials for one session. A success re-arms its login notification.
-    pub fn acquire(
-        &self,
-        id: &SessionId,
-        mode: Mode,
-        codes: &Codes,
-        now: DateTime<Utc>,
-    ) -> Acquired {
+    pub fn acquire(&self, id: &SessionId, mode: Mode, codes: &Codes, now: Timestamp) -> Acquired {
         let Some(provider) = self.provider(&id.provider).cloned() else {
             return Acquired::Failed(format!("unknown provider: {}", id.provider));
         };
@@ -164,10 +158,8 @@ mod tests {
     use crate::core::session::Login;
     use std::sync::Mutex;
 
-    fn now() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-06-11T12:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc)
+    fn now() -> Timestamp {
+        "2026-06-11T12:00:00Z".parse().unwrap()
     }
 
     fn session(provider: &str, name: &str, status: Status, minutes_left: Option<i64>) -> Session {
@@ -175,7 +167,7 @@ mod tests {
             id: SessionId::new(provider, name),
             kind: "test",
             status,
-            expires_at: minutes_left.map(|m| now() + Duration::minutes(m)),
+            expires_at: minutes_left.map(|m| now() + SignedDuration::from_mins(m)),
             login: Login::NotNeeded,
             scope: None,
             facts: Vec::new(),
@@ -215,17 +207,11 @@ mod tests {
             self.id
         }
 
-        fn sessions(&self, _now: DateTime<Utc>) -> Vec<Session> {
+        fn sessions(&self, _now: Timestamp) -> Vec<Session> {
             self.sessions.clone()
         }
 
-        fn acquire(
-            &self,
-            name: &str,
-            _mode: Mode,
-            _codes: &Codes,
-            _now: DateTime<Utc>,
-        ) -> Acquired {
+        fn acquire(&self, name: &str, _mode: Mode, _codes: &Codes, _now: Timestamp) -> Acquired {
             self.acquired.lock().unwrap().push(name.to_string());
             let mut answers = self.answers.lock().unwrap();
             match answers.iter().position(|(n, _)| n == name) {
@@ -237,7 +223,7 @@ mod tests {
         fn begin_login(
             &self,
             _request: &LoginRequest,
-            _now: DateTime<Utc>,
+            _now: Timestamp,
         ) -> Result<(LoginPrompt, LoginCompletion), String> {
             Err("not scripted".to_string())
         }
@@ -252,11 +238,23 @@ mod tests {
 
     #[test]
     fn due_means_inside_the_lead_or_unknown() {
-        let lead = Duration::minutes(5);
+        let lead = SignedDuration::from_mins(5);
         assert!(is_due(None, now(), lead));
-        assert!(is_due(Some(now() + Duration::minutes(5)), now(), lead));
-        assert!(is_due(Some(now() - Duration::minutes(1)), now(), lead));
-        assert!(!is_due(Some(now() + Duration::minutes(6)), now(), lead));
+        assert!(is_due(
+            Some(now() + SignedDuration::from_mins(5)),
+            now(),
+            lead
+        ));
+        assert!(is_due(
+            Some(now() - SignedDuration::from_mins(1)),
+            now(),
+            lead
+        ));
+        assert!(!is_due(
+            Some(now() + SignedDuration::from_mins(6)),
+            now(),
+            lead
+        ));
     }
 
     #[test]

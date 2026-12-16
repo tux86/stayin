@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use chrono::Utc;
+use jiff::Timestamp;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
@@ -50,7 +50,7 @@ pub fn run(app: App) -> io::Result<()> {
 fn event_loop(terminal: &mut DefaultTerminal, app: App) -> io::Result<()> {
     let (tx, rx) = mpsc::channel();
     let settings = app.store.load();
-    let mut model = Model::new(settings.clone(), Utc::now());
+    let mut model = Model::new(settings.clone(), Timestamp::now());
     let mut runtime = Runtime {
         keeper: Arc::new(app.keeper),
         store: app.store,
@@ -67,7 +67,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: App) -> io::Result<()> {
     }];
 
     loop {
-        pending.push(Msg::Tick(Utc::now()));
+        pending.push(Msg::Tick(Timestamp::now()));
         pending.extend(rx.try_iter());
         for msg in pending.drain(..) {
             for effect in model.update(msg) {
@@ -110,7 +110,9 @@ impl Runtime {
             Effect::Quit => {}
             Effect::Reload => {
                 let (keeper, settings) = (Arc::clone(&self.keeper), self.settings.clone());
-                self.spawn(move || Some(Msg::Sessions(keeper.snapshot(&settings, Utc::now()))));
+                self.spawn(move || {
+                    Some(Msg::Sessions(keeper.snapshot(&settings, Timestamp::now())))
+                });
             }
             Effect::KeepAlive => {
                 // A pass that is still on the network must not be doubled up.
@@ -123,7 +125,7 @@ impl Runtime {
                     Arc::clone(&self.keep_alive_running),
                 );
                 self.spawn(move || {
-                    let pass = keeper.tick(&settings, Utc::now());
+                    let pass = keeper.tick(&settings, Timestamp::now());
                     running.store(false, Ordering::SeqCst);
                     Some(Msg::Pass(pass))
                 });
@@ -160,7 +162,8 @@ impl Runtime {
                 };
                 let tx = self.tx.clone();
                 self.spawn(move || {
-                    let (prompt, complete) = match provider.begin_login(&request, Utc::now()) {
+                    let (prompt, complete) = match provider.begin_login(&request, Timestamp::now())
+                    {
                         Ok(started) => started,
                         Err(error) => {
                             return Some(Msg::LoginStarted {
@@ -221,7 +224,7 @@ impl Runtime {
                     if flow.back() {
                         Some(Msg::AddStep {
                             provider,
-                            step: flow.step(Utc::now()),
+                            step: flow.step(Timestamp::now()),
                         })
                     } else {
                         Some(Msg::AddClosed)
@@ -256,7 +259,7 @@ impl Runtime {
             }
             Some(Msg::AddStep {
                 provider,
-                step: flow.step(Utc::now()),
+                step: flow.step(Timestamp::now()),
             })
         });
     }
@@ -284,7 +287,7 @@ fn act(keeper: &Keeper, id: &SessionId, action: Action, codes: &Codes) -> Outcom
     } else {
         Mode::Ensure
     };
-    let material = match keeper.acquire(id, mode, codes, Utc::now()) {
+    let material = match keeper.acquire(id, mode, codes, Timestamp::now()) {
         Acquired::Ready(material) => material,
         Acquired::NeedsLogin(request) => return Outcome::NeedsLogin(request),
         Acquired::NeedsCode(request) => return Outcome::NeedsCode(request),

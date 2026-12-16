@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::core::keeper::Pass;
@@ -69,7 +69,7 @@ pub struct Toast {
     pub text: String,
     pub tone: Tone,
     /// `None` holds the message until it is replaced: for work in flight.
-    pub until: Option<DateTime<Utc>>,
+    pub until: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,7 +128,7 @@ pub const SETTINGS_ROWS: usize = 2;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Msg {
     Key(KeyEvent),
-    Tick(DateTime<Utc>),
+    Tick(Timestamp),
     /// The terminal is wide enough to show details beside the list.
     Resized {
         wide: bool,
@@ -210,13 +210,13 @@ pub struct Model {
     /// Sessions with an action in flight.
     pub busy: HashSet<SessionId>,
     pub wide: bool,
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
     generation: u64,
-    last_keep_alive: Option<DateTime<Utc>>,
+    last_keep_alive: Option<Timestamp>,
 }
 
 impl Model {
-    pub fn new(settings: Settings, now: DateTime<Utc>) -> Self {
+    pub fn new(settings: Settings, now: Timestamp) -> Self {
         Self {
             sessions: Vec::new(),
             loaded: false,
@@ -258,7 +258,7 @@ impl Model {
         self.toast = Some(Toast {
             text: text.into(),
             tone,
-            until: Some(self.now + Duration::seconds(TOAST_SECONDS)),
+            until: Some(self.now + SignedDuration::from_secs(TOAST_SECONDS)),
         });
     }
 
@@ -336,7 +336,7 @@ impl Model {
 
     // ── Time ────────────────────────────────────────────────────────────────
 
-    fn on_tick(&mut self, now: DateTime<Utc>) -> Vec<Effect> {
+    fn on_tick(&mut self, now: Timestamp) -> Vec<Effect> {
         self.now = now;
         if self
             .toast
@@ -347,7 +347,7 @@ impl Model {
         }
         let due = self
             .last_keep_alive
-            .is_none_or(|last| now - last >= Duration::seconds(KEEP_ALIVE_SECONDS));
+            .is_none_or(|last| now - last >= SignedDuration::from_secs(KEEP_ALIVE_SECONDS));
         if due {
             self.last_keep_alive = Some(now);
             return vec![Effect::KeepAlive];
@@ -953,10 +953,8 @@ mod tests {
     use super::*;
     use crate::core::session::{Login, Status};
 
-    fn now() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-06-11T12:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc)
+    fn now() -> Timestamp {
+        "2026-06-11T12:00:00Z".parse().unwrap()
     }
 
     fn session(name: &str, status: Status) -> Session {
@@ -1006,7 +1004,7 @@ mod tests {
         LoginPrompt {
             url: "https://device".into(),
             code: "ABCD-EFGH".into(),
-            expires_at: now() + Duration::minutes(10),
+            expires_at: now() + SignedDuration::from_mins(10),
         }
     }
 
@@ -1348,9 +1346,12 @@ mod tests {
     fn the_keep_alive_pass_runs_at_start_and_then_every_thirty_seconds() {
         let mut model = model();
         assert_eq!(model.update(Msg::Tick(now())), [Effect::KeepAlive]);
-        assert_eq!(model.update(Msg::Tick(now() + Duration::seconds(29))), []);
         assert_eq!(
-            model.update(Msg::Tick(now() + Duration::seconds(30))),
+            model.update(Msg::Tick(now() + SignedDuration::from_secs(29))),
+            []
+        );
+        assert_eq!(
+            model.update(Msg::Tick(now() + SignedDuration::from_secs(30))),
             [Effect::KeepAlive]
         );
     }
@@ -1383,13 +1384,13 @@ mod tests {
             ok: true,
         });
         assert_eq!(toast(&model), "Copied “dev”");
-        model.update(Msg::Tick(now() + Duration::seconds(3)));
+        model.update(Msg::Tick(now() + SignedDuration::from_secs(3)));
         assert!(model.toast.is_some());
-        model.update(Msg::Tick(now() + Duration::seconds(4)));
+        model.update(Msg::Tick(now() + SignedDuration::from_secs(4)));
         assert!(model.toast.is_none());
 
         press(&mut model, 'r');
-        model.update(Msg::Tick(now() + Duration::seconds(60)));
+        model.update(Msg::Tick(now() + SignedDuration::from_secs(60)));
         assert_eq!(toast(&model), "Refreshing dev…");
     }
 

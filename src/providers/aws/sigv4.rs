@@ -1,7 +1,7 @@
 //! AWS Signature Version 4, for the one signed call stayin makes (STS).
 
-use chrono::{DateTime, Utc};
 use hmac::{Hmac, KeyInit, Mac};
+use jiff::Timestamp;
 use sha2::{Digest, Sha256};
 
 use super::creds::Credentials;
@@ -47,9 +47,9 @@ pub struct Request<'a> {
 pub fn sign(
     request: &Request<'_>,
     credentials: &Credentials,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<(&'static str, String)> {
-    let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
+    let amz_date = now.strftime("%Y%m%dT%H%M%SZ").to_string();
     let date = &amz_date[..8];
 
     let mut headers = vec![
@@ -112,7 +112,6 @@ pub fn sign(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
     /// The worked example from the AWS SigV4 documentation.
     #[test]
@@ -133,7 +132,7 @@ mod tests {
             region: "us-east-1",
             service: "iam",
         };
-        let now = Utc.with_ymd_and_hms(2015, 8, 30, 12, 36, 0).unwrap();
+        let now = "2015-08-30T12:36:00Z".parse().unwrap();
         let headers = sign(&request, &credentials, now);
         assert_eq!(headers[0], ("x-amz-date", "20150830T123600Z".to_string()));
         assert_eq!(
@@ -165,7 +164,7 @@ mod tests {
         let headers = sign(
             &request,
             &credentials,
-            Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(),
+            "2026-01-01T00:00:00Z".parse().unwrap(),
         );
         assert_eq!(headers[1], ("x-amz-security-token", "tok".to_string()));
         assert!(

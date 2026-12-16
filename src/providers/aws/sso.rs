@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::time::Duration as StdDuration;
 
-use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 
@@ -24,25 +24,25 @@ pub struct Renewal {
     pub refresh_token: String,
     pub client_id: String,
     pub client_secret: String,
-    pub registration_expires_at: Option<DateTime<Utc>>,
+    pub registration_expires_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
     pub access_token: String,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
     pub renewal: Option<Renewal>,
 }
 
 impl Token {
     /// True when the token can be renewed without a browser.
-    pub fn can_renew(&self, now: DateTime<Utc>) -> bool {
+    pub fn can_renew(&self, now: Timestamp) -> bool {
         self.renewal
             .as_ref()
             .is_some_and(|r| r.registration_expires_at.is_none_or(|at| at > now))
     }
 
-    pub fn is_live(&self, now: DateTime<Utc>) -> bool {
+    pub fn is_live(&self, now: Timestamp) -> bool {
         self.expires_at > now
     }
 }
@@ -103,7 +103,7 @@ fn read_cache(paths: &AwsPaths, portal: &Portal) -> Option<Token> {
 /// The best of several cached tokens for one portal: a live one first (the
 /// longest-lived), then one that can be renewed, then whatever there is — an
 /// expired token still says when the last login lapsed.
-pub fn pick_token(tokens: Vec<Token>, now: DateTime<Utc>) -> Option<Token> {
+pub fn pick_token(tokens: Vec<Token>, now: Timestamp) -> Option<Token> {
     let longest_live = tokens
         .iter()
         .filter(|t| t.is_live(now))
@@ -115,7 +115,7 @@ pub fn pick_token(tokens: Vec<Token>, now: DateTime<Utc>) -> Option<Token> {
 }
 
 /// The portal's cached token, from its own file or any sibling's.
-pub fn find_cached_token(paths: &AwsPaths, portal: &Portal, now: DateTime<Utc>) -> Option<Token> {
+pub fn find_cached_token(paths: &AwsPaths, portal: &Portal, now: Timestamp) -> Option<Token> {
     let tokens = siblings(paths, portal)
         .iter()
         .filter_map(|p| read_cache(paths, p))
@@ -123,8 +123,8 @@ pub fn find_cached_token(paths: &AwsPaths, portal: &Portal, now: DateTime<Utc>) 
     pick_token(tokens, now)
 }
 
-fn cli_timestamp(at: DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(SecondsFormat::Secs, true)
+fn cli_timestamp(at: Timestamp) -> String {
+    format!("{at:.0}")
 }
 
 /// Cache a token for the portal and every sibling naming the same place, so
@@ -181,7 +181,7 @@ pub fn find_valid_token(
     paths: &AwsPaths,
     api: &dyn Api,
     portal: &Portal,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Option<Token> {
     let token = find_cached_token(paths, portal, now)?;
     let live = token.is_live(now).then(|| token.clone());
@@ -189,7 +189,7 @@ pub fn find_valid_token(
     let renewal = match &token.renewal {
         Some(renewal)
             if token.can_renew(now)
-                && token.expires_at - now <= Duration::minutes(RENEW_MARGIN_MINUTES) =>
+                && token.expires_at - now <= SignedDuration::from_mins(RENEW_MARGIN_MINUTES) =>
         {
             renewal
         }
@@ -214,7 +214,8 @@ pub fn find_valid_token(
         Ok(response) => {
             let renewed = Token {
                 access_token: response.access_token,
-                expires_at: now + Duration::seconds(response.expires_in.unwrap_or(3600) as i64),
+                expires_at: now
+                    + SignedDuration::from_secs(response.expires_in.unwrap_or(3600) as i64),
                 renewal: Some(Renewal {
                     refresh_token: response
                         .refresh_token
@@ -250,14 +251,14 @@ pub struct DeviceLogin {
     pub user_code: String,
     pub device_code: String,
     pub client: ClientRegistration,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
     pub interval: StdDuration,
 }
 
 pub fn start_device_login(
     api: &dyn Api,
     portal: &Portal,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<DeviceLogin, ApiError> {
     // Registering with scopes is what makes AWS hand back a refresh token, as
     // the AWS CLI does for an [sso-session]. A bare start URL (the legacy
@@ -275,7 +276,7 @@ pub fn start_device_login(
         user_code: auth.user_code,
         device_code: auth.device_code,
         client,
-        expires_at: now + Duration::seconds(auth.expires_in as i64),
+        expires_at: now + SignedDuration::from_secs(auth.expires_in as i64),
         interval: StdDuration::from_secs(auth.interval),
     })
 }
@@ -290,10 +291,10 @@ pub fn poll_for_token(
     api: &dyn Api,
     portal: &Portal,
     login: &DeviceLogin,
-    now: DateTime<Utc>,
+    now: Timestamp,
     wait: &mut dyn FnMut(StdDuration) -> bool,
 ) -> Result<Token, String> {
-    let budget = (login.expires_at - now).to_std().unwrap_or_default();
+    let budget = StdDuration::try_from(login.expires_at - now).unwrap_or_default();
     let mut waited = StdDuration::ZERO;
 
     while waited < budget {
@@ -305,8 +306,8 @@ pub fn poll_for_token(
         ) {
             Ok(response) => {
                 let expires_at = now
-                    + Duration::from_std(waited).unwrap_or_default()
-                    + Duration::seconds(response.expires_in.unwrap_or(28_800) as i64);
+                    + SignedDuration::try_from(waited).unwrap_or_default()
+                    + SignedDuration::from_secs(response.expires_in.unwrap_or(28_800) as i64);
                 return Ok(Token {
                     access_token: response.access_token,
                     expires_at,
@@ -342,7 +343,7 @@ pub fn complete_login(
     api: &dyn Api,
     portal: &Portal,
     login: &DeviceLogin,
-    now: DateTime<Utc>,
+    now: Timestamp,
     wait: &mut dyn FnMut(StdDuration) -> bool,
 ) -> Result<(), String> {
     let token = poll_for_token(api, portal, login, now, wait)?;
@@ -382,7 +383,7 @@ pub fn fetch_credentials(
     paths: &AwsPaths,
     api: &dyn Api,
     profile: &SsoProfile,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Credentials, Failure> {
     let token = find_valid_token(paths, api, &profile.portal(), now)
         .ok_or_else(|| Failure::ExpiredToken("SSO login required".to_string()))?;
@@ -401,11 +402,11 @@ mod tests {
     use crate::providers::aws::api::TokenResponse;
     use crate::providers::aws::testing::{FakeApi, temporary};
 
-    fn at(text: &str) -> DateTime<Utc> {
+    fn at(text: &str) -> Timestamp {
         parse_iso(text).unwrap()
     }
 
-    fn noon() -> DateTime<Utc> {
+    fn noon() -> Timestamp {
         at("2026-06-11T12:00:00Z")
     }
 

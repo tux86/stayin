@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 use super::session::Session;
 
@@ -30,7 +30,7 @@ pub struct Material {
     /// Extra variables for a command run with these credentials (a region, an
     /// expiry). Not secrets, and not worth exporting into a shell.
     pub context: Vec<(String, String)>,
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
 }
 
 /// Wrap a value for a POSIX shell only when it needs it.
@@ -126,7 +126,7 @@ impl Acquired {
 pub struct LoginPrompt {
     pub url: String,
     pub code: String,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
 }
 
 /// Sleeps for the given time; returns false if the login was cancelled.
@@ -144,16 +144,16 @@ pub trait Provider: Send + Sync {
     fn id(&self) -> &'static str;
 
     /// Every session this provider knows of, as read from disk. No network.
-    fn sessions(&self, now: DateTime<Utc>) -> Vec<Session>;
+    fn sessions(&self, now: Timestamp) -> Vec<Session>;
 
     /// Usable credentials for one session.
-    fn acquire(&self, name: &str, mode: Mode, codes: &Codes, now: DateTime<Utc>) -> Acquired;
+    fn acquire(&self, name: &str, mode: Mode, codes: &Codes, now: Timestamp) -> Acquired;
 
     /// Start an interactive login: what to show, and how to wait for it.
     fn begin_login(
         &self,
         request: &LoginRequest,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(LoginPrompt, LoginCompletion), String>;
 
     /// Whether an inherited environment variable may reach a command run with
@@ -217,7 +217,7 @@ pub enum Step {
 /// dashboard drives without knowing what the steps mean.
 pub trait AddFlow: Send {
     /// The current step. May reach the network, so call it off the UI thread.
-    fn step(&mut self, now: DateTime<Utc>) -> Step;
+    fn step(&mut self, now: Timestamp) -> Step;
 
     /// Answer the current step. An `Err` is a validation message: the step
     /// stays where it is.

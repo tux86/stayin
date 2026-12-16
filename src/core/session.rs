@@ -1,6 +1,6 @@
 //! A session: one thing that expires and can be renewed.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 /// Marks a session that is kept alive automatically, wherever one is listed.
 pub const KEPT_MARKER: &str = "⟳";
@@ -67,7 +67,7 @@ pub enum Login {
     /// Renews itself without a browser; its real end is the provider's to decide.
     Renewable,
     /// Good until this time, then a browser login is due.
-    Until(DateTime<Utc>),
+    Until(Timestamp),
     Required,
 }
 
@@ -104,7 +104,7 @@ pub struct Session {
     pub status: Status,
     /// When the credentials stop working. Strictly their own clock, never the
     /// login's: mixing the two is how a row ends up reading "valid · expired".
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     pub login: Login,
     /// What the session gives access to, in a few characters (an account id).
     pub scope: Option<String>,

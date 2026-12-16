@@ -1,6 +1,6 @@
 //! Drawing a model. Pure: the same model always draws the same screen.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -40,9 +40,9 @@ fn panel(title: impl Into<String>, color: Color) -> Block<'static> {
         .padding(Padding::horizontal(1))
 }
 
-fn spinner(now: DateTime<Utc>) -> &'static str {
+fn spinner(now: Timestamp) -> &'static str {
     const FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-    FRAMES[(now.timestamp_millis() / 100).rem_euclid(10) as usize]
+    FRAMES[(now.as_millisecond() / 100).rem_euclid(10) as usize]
 }
 
 /// The slice of a list to draw, scrolled so the cursor stays visible and
@@ -76,17 +76,17 @@ const BAR_EMPTY: &str = "─";
 
 /// The filled and empty halves of a lifetime bar, and its colour.
 pub fn life_bar(
-    expires_at: Option<DateTime<Utc>>,
-    now: DateTime<Utc>,
-    lead: Duration,
+    expires_at: Option<Timestamp>,
+    now: Timestamp,
+    lead: SignedDuration,
 ) -> (String, String, Color) {
     let remaining = expires_at
         .map(|at| at - now)
-        .filter(|left| *left > Duration::zero());
+        .filter(|left| *left > SignedDuration::ZERO);
     let Some(remaining) = remaining else {
         return (String::new(), BAR_EMPTY.repeat(BAR_WIDTH), Color::DarkGray);
     };
-    let fraction = (remaining.num_seconds() as f64 / BAR_FULL_SECONDS as f64).clamp(0.0, 1.0);
+    let fraction = (remaining.as_secs() as f64 / BAR_FULL_SECONDS as f64).clamp(0.0, 1.0);
     let filled = ((fraction * BAR_WIDTH as f64).ceil() as usize).clamp(1, BAR_WIDTH);
     let color = if remaining <= lead {
         Color::Yellow
@@ -434,7 +434,7 @@ fn draw_list(frame: &mut Frame, area: Rect, model: &Model) {
         !model.wide,
     );
     let (show_bar, show_scope) = (layout.bar, layout.scope);
-    let lead = Duration::minutes(i64::from(model.settings.lead_minutes));
+    let lead = SignedDuration::from_mins(i64::from(model.settings.lead_minutes));
     let capacity = usize::from(area.height.saturating_sub(3));
     let (start, end) = viewport(visible.len(), model.cursor, capacity);
 
@@ -546,7 +546,7 @@ fn field(label: &str, value: Vec<Span<'static>>) -> Line<'static> {
     Line::from(spans)
 }
 
-fn with_clock(at: DateTime<Utc>, now: DateTime<Utc>) -> Vec<Span<'static>> {
+fn with_clock(at: Timestamp, now: Timestamp) -> Vec<Span<'static>> {
     vec![
         Span::raw(time_left(Some(at), now)),
         Span::styled(format!("  ({})", clock(at)), dim()),
@@ -565,7 +565,7 @@ fn draw_details(frame: &mut Frame, area: Rect, model: &Model) {
     frame.render_widget(paragraph, area);
 }
 
-fn detail_lines(session: &Session, now: DateTime<Utc>) -> Vec<Line<'static>> {
+fn detail_lines(session: &Session, now: Timestamp) -> Vec<Line<'static>> {
     let (glyph, color) = status_style(session.status);
     let mut lines = vec![field(
         "status",
@@ -642,7 +642,7 @@ fn detail_lines(session: &Session, now: DateTime<Utc>) -> Vec<Line<'static>> {
 
 // ── Overlays ─────────────────────────────────────────────────────────────────
 
-fn draw_login(frame: &mut Frame, area: Rect, login: &LoginView, now: DateTime<Utc>) {
+fn draw_login(frame: &mut Frame, area: Rect, login: &LoginView, now: Timestamp) {
     let mut lines = Vec::new();
     match (&login.error, &login.prompt) {
         (Some(error), _) => {
@@ -704,7 +704,7 @@ fn draw_login(frame: &mut Frame, area: Rect, login: &LoginView, now: DateTime<Ut
     );
 }
 
-fn draw_code(frame: &mut Frame, area: Rect, code: &CodeView, now: DateTime<Utc>) {
+fn draw_code(frame: &mut Frame, area: Rect, code: &CodeView, now: Timestamp) {
     let digits: String = (0..6)
         .map(|i| code.input.chars().nth(i).unwrap_or('·'))
         .flat_map(|c| [c, ' '])
@@ -746,7 +746,7 @@ fn draw_code(frame: &mut Frame, area: Rect, code: &CodeView, now: DateTime<Utc>)
     );
 }
 
-fn draw_add(frame: &mut Frame, area: Rect, add: &AddView, now: DateTime<Utc>) {
+fn draw_add(frame: &mut Frame, area: Rect, add: &AddView, now: Timestamp) {
     match add {
         AddView::Loading => {
             let line = Line::from(vec![
@@ -958,10 +958,8 @@ mod tests {
     use ratatui::backend::TestBackend;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    fn now() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-06-11T12:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc)
+    fn now() -> Timestamp {
+        "2026-06-11T12:00:00Z".parse().unwrap()
     }
 
     fn session(name: &str, status: Status, minutes: Option<i64>, kept: bool) -> Session {
@@ -969,7 +967,7 @@ mod tests {
             id: SessionId::new("aws", name),
             kind: "sso",
             status,
-            expires_at: minutes.map(|m| now() + Duration::minutes(m)),
+            expires_at: minutes.map(|m| now() + SignedDuration::from_mins(m)),
             login: Login::Renewable,
             scope: Some("111111111111".into()),
             facts: vec![Fact::plain("role", "Developer")],
@@ -1026,8 +1024,14 @@ mod tests {
 
     #[test]
     fn the_lifetime_bar_fills_with_time_left_and_warns_inside_the_lead() {
-        let lead = Duration::minutes(5);
-        let bar = |minutes: i64| life_bar(Some(now() + Duration::minutes(minutes)), now(), lead);
+        let lead = SignedDuration::from_mins(5);
+        let bar = |minutes: i64| {
+            life_bar(
+                Some(now() + SignedDuration::from_mins(minutes)),
+                now(),
+                lead,
+            )
+        };
         assert_eq!(
             bar(120),
             ("━━━━━━━━".to_string(), String::new(), Color::Green)
@@ -1228,7 +1232,7 @@ mod tests {
         let prompt = LoginPrompt {
             url: "https://device.sso.eu-west-1.amazonaws.com/?user_code=ABCD-EFGH".into(),
             code: "ABCD-EFGH".into(),
-            expires_at: now() + Duration::seconds(582),
+            expires_at: now() + SignedDuration::from_secs(582),
         };
         model.update(Msg::LoginStarted {
             generation: 1,
@@ -1241,7 +1245,7 @@ mod tests {
         assert!(screen.contains("the code expires in 9m 42s"));
         assert!(screen.contains("Enter open browser  c copy URL  Esc cancel"));
 
-        model.update(Msg::Tick(now() + Duration::seconds(600)));
+        model.update(Msg::Tick(now() + SignedDuration::from_secs(600)));
         assert!(render(&model, 90, 16).contains("This code has expired"));
     }
 

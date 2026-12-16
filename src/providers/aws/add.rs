@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 use super::api::{Account, Api, collect_pages};
 use super::paths::AwsPaths;
@@ -83,7 +83,7 @@ fn valid_name(name: &str) -> bool {
 }
 
 impl AddFlow for AddProfile {
-    fn step(&mut self, now: DateTime<Utc>) -> Step {
+    fn step(&mut self, now: Timestamp) -> Step {
         if let Some(message) = &self.done {
             return Step::Done(message.clone());
         }
@@ -296,7 +296,7 @@ region = eu-west-3
 aws_access_key_id = AKIA
 ";
 
-    fn now() -> DateTime<Utc> {
+    fn now() -> Timestamp {
         parse_iso("2026-06-11T12:00:00Z").unwrap()
     }
 
@@ -313,7 +313,7 @@ aws_access_key_id = AKIA
         let portal = discover_portals(paths).remove(0);
         let token = sso::Token {
             access_token: "access".into(),
-            expires_at: now() + chrono::Duration::hours(8),
+            expires_at: now() + jiff::SignedDuration::from_hours(8),
             renewal: None,
         };
         sso::save_token(paths, &portal, &token);

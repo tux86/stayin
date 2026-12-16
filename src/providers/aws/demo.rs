@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 
 use super::api::*;
 use super::creds::Credentials;
@@ -72,17 +72,17 @@ source_profile = ci
 region = eu-west-1
 ";
 
-fn demo_credentials(now: DateTime<Utc>, minutes: i64) -> Credentials {
+fn demo_credentials(now: Timestamp, minutes: i64) -> Credentials {
     Credentials {
         access_key_id: "ASIADEMOEXAMPLE".to_string(),
         secret_access_key: "demo-secret-not-a-real-key".to_string(),
         session_token: Some("demo-session-token".to_string()),
-        expires_at: Some(now + Duration::minutes(minutes)),
+        expires_at: Some(now + SignedDuration::from_mins(minutes)),
     }
 }
 
 /// Write the sample world under `dir` and return a provider pointed at it.
-pub fn provider(dir: &Path, now: DateTime<Utc>) -> std::io::Result<AwsProvider> {
+pub fn provider(dir: &Path, now: Timestamp) -> std::io::Result<AwsProvider> {
     let paths = AwsPaths::under(dir);
     std::fs::create_dir_all(dir)?;
     std::fs::write(&paths.config, CONFIG)?;
@@ -99,7 +99,7 @@ pub fn provider(dir: &Path, now: DateTime<Utc>) -> std::io::Result<AwsProvider> 
     {
         let token = sso::Token {
             access_token: "demo-access-token".to_string(),
-            expires_at: now + Duration::hours(8),
+            expires_at: now + SignedDuration::from_hours(8),
             renewal: Some(sso::Renewal {
                 refresh_token: "demo-refresh-token".to_string(),
                 client_id: "demo-client".to_string(),
@@ -187,7 +187,7 @@ impl Api for DemoApi {
         _account_id: &str,
         _role_name: &str,
     ) -> ApiResult<Credentials> {
-        Ok(demo_credentials(Utc::now(), 60))
+        Ok(demo_credentials(Timestamp::now(), 60))
     }
 
     fn list_accounts(
@@ -242,7 +242,7 @@ impl Api for DemoApi {
                 "MultiFactorAuthentication failed with invalid MFA one time pass code",
             ));
         }
-        Ok(demo_credentials(Utc::now(), 60))
+        Ok(demo_credentials(Timestamp::now(), 60))
     }
 
     fn signin_token(&self, _credentials: &Credentials) -> ApiResult<String> {
@@ -256,10 +256,8 @@ mod tests {
     use crate::core::provider::{Acquired, Codes, Mode, Provider, Step};
     use crate::core::session::Status;
 
-    fn now() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-06-11T12:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc)
+    fn now() -> Timestamp {
+        "2026-06-11T12:00:00Z".parse().unwrap()
     }
 
     #[test]
