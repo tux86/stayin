@@ -16,7 +16,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # An Intel macOS runner, as in the release workflow: the Apple-silicon
+        # ones behind `macos-latest` are scarce, and a job can wait for one
+        # until GitHub gives up and fails the run.
+        os: [ubuntu-latest, macos-15-intel]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
