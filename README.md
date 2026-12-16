@@ -1,5 +1,10 @@
 # stayin
 
+[![CI](https://github.com/tux86/stayin/actions/workflows/ci.yml/badge.svg)](https://github.com/tux86/stayin/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/tux86/stayin)](https://github.com/tux86/stayin/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/tux86/stayin)](LICENSE)
+![Platforms: Linux and macOS](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS-blue)
+
 **Stay signed in.** A terminal dashboard that keeps your credentials alive: every session that expires, how long it has left, renewed before it runs out.
 
 ![stayin: renewing a session, keeping it alive, and signing in from the dashboard](docs/demo.gif)
