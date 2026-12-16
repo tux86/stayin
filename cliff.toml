@@ -26,6 +26,8 @@ commit_parsers = [
   { message = "^fix", group = "<!-- 1 -->Fixes" },
   { message = "^perf", group = "<!-- 2 -->Performance" },
   { message = "^docs", group = "<!-- 3 -->Documentation" },
-  { message = "^(chore|ci|test|refactor|style|build)", skip = true },
+  # A refactor is listed when it changes what ships, as a new HTTP library does.
+  { message = "^refactor", group = "<!-- 4 -->Under the hood" },
+  { message = "^(chore|ci|test|style|build)", skip = true },
 ]
 sort_commits = "oldest"
